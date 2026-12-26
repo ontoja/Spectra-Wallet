@@ -50,4 +50,10 @@ Please don't describe it in a public issue. Open one that only says you found so
 
 ## Licence
 
-There's no licence yet. You can read the code, but ask before you reuse it. Fonts, lists and icons made by others keep their own licences, listed in `licenses` and next to the files.
+Spectra is open source under the [GNU AGPL-3.0](LICENSE), with a few extra terms in [NOTICE.md](NOTICE.md). In short, if you share your own version or let people use it over a network:
+
+- Publish its code under the same licence.
+- Keep this line in your README: `Based on [Spectra](https://github.com/ontoja/Spectra-Wallet) by Adix`
+- Say that you changed it, and give it your own name and logo.
+
+This is only a summary. `LICENSE` and `NOTICE.md` are what counts. Fonts, lists and icons made by others keep their own licences.
