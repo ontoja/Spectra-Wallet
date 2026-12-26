@@ -8,6 +8,18 @@ A crypto wallet for Android where only you hold the keys. It works with Solana, 
 
 Spectra is in testing, and nobody outside has audited it. Start with small amounts.
 
+## See it
+
+| Only you hold the keys | Hold to swap | Slide along the chart |
+| :---: | :---: | :---: |
+| <img src="docs/start.gif" width="260" alt="Spectra starts with a moon that turns into an eclipse"> | <img src="docs/swap.gif" width="260" alt="Swapping 50 dollars of SOL to USDC by holding a button"> | <img src="docs/chart.gif" width="260" alt="A finger moves along the Bitcoin chart and the price follows"> |
+
+| Everything in one place | A warning before you buy | Dollars that earn |
+| :---: | :---: | :---: |
+| <img src="docs/home.png" width="260" alt="Home screen with the balance, cash and coins"> | <img src="docs/risk.png" width="260" alt="Risk report for a new token with a high risk warning"> | <img src="docs/cash.png" width="260" alt="Cash screen with dollars and earnings"> |
+
+This is the real app with sample balances. Pebble is a made-up token.
+
 ## What it does
 
 - Keeps your recovery phrase encrypted on the phone, behind a PIN or your fingerprint.
