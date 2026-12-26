@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="108dp"
+            android:height="108dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+            <group
+                android:translateX="3"
+                android:translateY="-2">
+            <group
+                android:name="disc"
+                android:pivotX="54"
+                android:pivotY="54"
+                android:scaleX="0.5"
+                android:scaleY="0.5">
+                <path
+                    android:name="light"
+                    android:fillAlpha="0"
+                    android:fillColor="#B18CFF"
+                    android:pathData="M33,54 a21,21 0 1,0 42,0 a21,21 0 1,0 -42,0 Z" />
+            </group>
+            <group
+                android:name="moon"
+                android:translateX="30"
+                android:translateY="-25">
+                <path
+                    android:fillColor="#000000"
+                    android:pathData="M41.7024,48 a19.5006,19.5006 0 1,0 39.0012,0 a19.5006,19.5006 0 1,0 -39.0012,0 Z" />
+            </group>
+            </group>
+        </vector>
+    </aapt:attr>
+    <target android:name="disc">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0.5"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="400"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0.5"
+                    android:valueTo="1"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="light">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="220"
+                android:propertyName="fillAlpha"
+                android:valueFrom="0"
+                android:valueTo="1"
+                android:valueType="floatType" />
+        </aapt:attr>
+    </target>
+    <target android:name="moon">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="500"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="translateX"
+                    android:startOffset="450"
+                    android:valueFrom="30"
+                    android:valueTo="0"
+                    android:valueType="floatType" />
+                <objectAnimator
+                    android:duration="500"
+                    android:interpolator="@android:interpolator/fast_out_slow_in"
+                    android:propertyName="translateY"
+                    android:startOffset="450"
+                    android:valueFrom="-25"
+                    android:valueTo="0"
+                    android:valueType="floatType" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

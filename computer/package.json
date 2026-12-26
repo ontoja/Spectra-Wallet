@@ -1,0 +1,11 @@
+{
+  "name": "spectra-computer",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "safari": "node build.mjs && xcodebuild -quiet -project 'safari/Spectra for Safari.xcodeproj' -scheme 'Spectra for Safari' -configuration Release -derivedDataPath dist/xcode DEVELOPMENT_TEAM=$(sed -n 's/^apple.team=//p' ../local.properties) build && node check.mjs && open 'dist/xcode/Build/Products/Release/Spectra for Safari.app'",
+    "public": "node public.mjs",
+    "test": "node --test test/rules.test.mjs test/wallet.test.mjs relay/test/relay.test.mjs"
+  }
+}

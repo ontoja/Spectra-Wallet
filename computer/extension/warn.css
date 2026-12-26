@@ -1,0 +1,8 @@
+body { min-height: 100vh; display: grid; place-items: center; padding: 32px; background: radial-gradient(90% 60% at 50% -10%, #5a1d2b 0%, #1d0a10 50%, #000 100%) #000; }
+main { width: 100%; max-width: 460px; }
+h1 { margin: 28px 0 14px; font-size: 40px; letter-spacing: -.03em; }
+p { font-size: 17px; line-height: 1.5; }
+#site { margin-top: 18px; color: var(--ink); font-weight: 650; overflow-wrap: anywhere; }
+.acts { display: grid; gap: 18px; margin-top: 36px; justify-items: start; }
+.main { width: auto; min-width: 200px; padding: 0 28px; }
+.quiet { font-size: 15px; }

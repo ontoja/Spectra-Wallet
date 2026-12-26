@@ -1,0 +1,35 @@
+{
+ "key": "0x4646464646464646464646464646464646464646464646464646464646464646",
+ "address": "0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F",
+ "typed": [
+  {
+   "name": "mail",
+   "json": "{\"domain\":{\"name\":\"Ether Mail\",\"version\":\"1\",\"chainId\":1,\"verifyingContract\":\"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC\"},\"types\":{\"Person\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"wallet\",\"type\":\"address\"}],\"Mail\":[{\"name\":\"from\",\"type\":\"Person\"},{\"name\":\"to\",\"type\":\"Person\"},{\"name\":\"contents\",\"type\":\"string\"}]},\"primaryType\":\"Mail\",\"message\":{\"from\":{\"name\":\"Cow\",\"wallet\":\"0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826\"},\"to\":{\"name\":\"Bob\",\"wallet\":\"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB\"},\"contents\":\"Hello, Bob!\"}}",
+   "digest": "0xbe609aee343fb3c4b28e1df9e632fca64fcfaede20f02e86244efddf30957bd2",
+   "signature": "0x5318aee9942b84885761bb20e768372b76e7ee454fc4d39b59ce07338d15a06c5e585a2f4882ec3228a9303244798b47a9102e4be72f48159d890c73e4511d791b"
+  },
+  {
+   "name": "permit",
+   "json": "{\"domain\":{\"name\":\"USD Coin\",\"version\":\"2\",\"chainId\":1,\"verifyingContract\":\"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48\"},\"types\":{\"Permit\":[{\"name\":\"owner\",\"type\":\"address\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"value\",\"type\":\"uint256\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"}]},\"primaryType\":\"Permit\",\"message\":{\"owner\":\"0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F\",\"spender\":\"0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD\",\"value\":\"115792089237316195423570985008687907853269984665640564039457584007913129639935\",\"nonce\":0,\"deadline\":1900000000}}",
+   "digest": "0x2a217cfd7cfbe12a14bbee50eb18489d4f17ca6a4f79126d9d13f70fbc6d8a89",
+   "signature": "0xaa0794f6e832212ea80e1f492d09c92c56df8418d0004b157cf4e47c94327cf949b6a424299b859ada68704bde2c33bdc417b9eb8ca17146b5411d6e362f3d8f1b"
+  },
+  {
+   "name": "permit2",
+   "json": "{\"domain\":{\"name\":\"Permit2\",\"chainId\":1,\"verifyingContract\":\"0x000000000022D473030F116dDEE9F6B43aC78BA3\"},\"types\":{\"PermitSingle\":[{\"name\":\"details\",\"type\":\"PermitDetails\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"sigDeadline\",\"type\":\"uint256\"}],\"PermitDetails\":[{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"amount\",\"type\":\"uint160\"},{\"name\":\"expiration\",\"type\":\"uint48\"},{\"name\":\"nonce\",\"type\":\"uint48\"}]},\"primaryType\":\"PermitSingle\",\"message\":{\"details\":{\"token\":\"0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48\",\"amount\":\"5000000\",\"expiration\":\"1900000000\",\"nonce\":\"0\"},\"spender\":\"0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD\",\"sigDeadline\":\"1900000000\"}}",
+   "digest": "0x822e439dc1e77c239bd8d4f69f5bc0f567cea56397863c706d69166d2cc395fe",
+   "signature": "0xdd441d559cbe10b2bb43b1f1624dcf7c9b0aa9ea837c06c967fdfeea487cf02952c7777bf2230c8244022df0a2c9ceb23eb4bd07723d23e344f43b99f73a8a651b"
+  },
+  {
+   "name": "everything",
+   "json": "{\"domain\":{\"name\":\"Test\",\"salt\":\"0xabababababababababababababababababababababababababababababababab\"},\"types\":{\"Leaf\":[{\"name\":\"a\",\"type\":\"int8\"},{\"name\":\"b\",\"type\":\"bytes3\"}],\"All\":[{\"name\":\"flag\",\"type\":\"bool\"},{\"name\":\"data\",\"type\":\"bytes\"},{\"name\":\"small\",\"type\":\"int256\"},{\"name\":\"leaves\",\"type\":\"Leaf[]\"},{\"name\":\"grid\",\"type\":\"uint16[2][]\"},{\"name\":\"none\",\"type\":\"string[]\"},{\"name\":\"words\",\"type\":\"string[2]\"}]},\"primaryType\":\"All\",\"message\":{\"flag\":true,\"data\":\"0x010203\",\"small\":\"-5\",\"leaves\":[{\"a\":-128,\"b\":\"0x010203\"},{\"a\":127,\"b\":\"0xffffff\"}],\"grid\":[[1,2],[3,65535]],\"none\":[],\"words\":[\"zażółć\",\"\"]}}",
+   "digest": "0x1366c25eedc83575e62947a74a54975fb4391477071d96316c52976b1aac9dd3",
+   "signature": "0x714943d322ed957b1c9e8e8402fe3ef1cdc879dcadce6ef0ff892418f83420e92cea6ce463096948ce3e07dcbe3ea4ab60e6e7971709fd41dad4fe98955acdb21b"
+  }
+ ],
+ "message": {
+  "text": "example.com wants you to sign in with your Ethereum account:\n0x9d8A62f656a8d1615C1294fd71e9CFb3E4855A4F\n\nzażółć",
+  "digest": "0x9dceed81f81bf8b3b508bad00e4e7428efe9b28eaab3540a45200f2b1d05dbd0",
+  "signature": "0x43e74f9f77dbfb3aa9454cc3bff78244d61f74d923e2d902787e98abc5cf9cfa36c6b4ca10726940a39efe22d97d3669f5829f9df3f77a687f8fe878d1205b551c"
+ }
+}

@@ -1,0 +1,18 @@
+@font-face { font-family: Mona; src: url(fonts/mona_sans.ttf); font-weight: 200 900; font-stretch: 75% 125%; }
+:root { --ink: #fafafa; --soft: #c9c9d0; --dim: #9a9aa3; --row: #17171b; --button: #26262b; --knob: #ffffff17; --lit: #ffffff29; --raised: #2c2c32; --accent: #b18cff; --on: #1b1033; --deep: #2a1c4a; --light: #cdb5ff; --up: #4ade80; --down: #ff7a85; color-scheme: dark; }
+* { box-sizing: border-box; margin: 0; }
+html { background: #000; }
+body { color: var(--ink); font: 500 15px/1.4 Mona, -apple-system, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; padding: 0; text-align: left; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--light); outline-offset: 2px; }
+button:disabled { cursor: default; }
+h1 { font-size: 26px; font-weight: 700; line-height: 1.12; letter-spacing: -.02em; text-wrap: balance; }
+p { color: var(--soft); }
+.main, .side { display: block; width: 100%; height: 52px; border-radius: 26px; font-weight: 650; font-size: 15px; text-align: center; transition: transform .15s, background .15s; }
+.main { background: var(--accent); color: var(--on); }
+.side { background: var(--button); }
+.main:active:not(:disabled), .side:active:not(:disabled) { transform: scale(.98); }
+.main:disabled { background: var(--button); color: var(--dim); }
+.quiet { color: var(--dim); font-size: 13px; }
+.quiet:hover { color: var(--soft); }

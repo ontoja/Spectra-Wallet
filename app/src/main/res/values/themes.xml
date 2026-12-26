@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#000000</color>
+    <color name="icon_ground">#0A0A0A</color>
+    <style name="Theme.Spectra" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorBackground">@color/ground</item>
+        <item name="android:windowSplashScreenBackground">@color/ground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_eclipse</item>
+        <item name="android:windowSplashScreenAnimationDuration">960</item>
+    </style>
+    <style name="Theme.Spectra.Connect">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_eclipse</item>
+    </style>
+</resources>

@@ -1,0 +1,3 @@
+-keep class com.solana.mobilewalletadapter.** { *; }
+-keep class org.java_websocket.** { *; }
+-dontwarn org.slf4j.**

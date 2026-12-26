@@ -1,0 +1,13 @@
+{
+  "name": "spectra-names",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply spectra-names --local && wrangler dev --port 8788",
+    "test": "node --test test/worker.test.mjs",
+    "deploy": "wrangler deploy && wrangler d1 migrations apply spectra-names --remote"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

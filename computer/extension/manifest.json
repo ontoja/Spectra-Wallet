@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Spectra",
+  "version": "0.32.1",
+  "description": "Use your Spectra wallet on any site. Your keys stay on your phone.",
+  "icons": { "48": "icons/48.png", "96": "icons/96.png", "128": "icons/128.png", "256": "icons/256.png", "512": "icons/512.png" },
+  "action": { "default_title": "Spectra", "default_popup": "popup.html", "default_icon": { "16": "icons/bar-16.png", "32": "icons/bar-32.png", "64": "icons/bar-64.png" } },
+  "background": { "scripts": ["background.js"], "type": "module" },
+  "content_scripts": [
+    { "matches": ["https://*/*"], "js": ["page.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["https://*/*"], "js": ["content.js"], "run_at": "document_start" }
+  ],
+  "permissions": ["activeTab"],
+  "host_permissions": ["https://*/*"]
+}
