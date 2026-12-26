@@ -18,6 +18,10 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 
 **Name and logo, section 7(e).** The licence grants no rights under trademark law to the name Spectra or its logo. You may use the name to give the credit above and to say truthfully where the code comes from. You may not use the name or the logo as the name or logo of your own version.
 
+## Example code for nicks
+
+Everything in `names/example` is under the MIT License in `names/example/LICENSE` instead, so any wallet can use it. The terms above don't apply to that folder.
+
 ## Work by others
 
 These parts are not covered by the terms above and keep their own licences:

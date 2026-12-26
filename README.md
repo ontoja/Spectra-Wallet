@@ -56,4 +56,6 @@ Spectra is open source under the [GNU AGPL-3.0](LICENSE), with a few extra terms
 - Keep this line in your README: `Based on [Spectra](https://github.com/ontoja/Spectra-Wallet) by Adix`
 - Say that you changed it, and give it your own name and logo.
 
+The code in [names/example](names/example) is under the MIT License, so any wallet can add nicks without opening its own code.
+
 This is only a summary. `LICENSE` and `NOTICE.md` are what counts. Fonts, lists and icons made by others keep their own licences.

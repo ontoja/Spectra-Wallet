@@ -147,7 +147,7 @@ Jeśli `owner` się zmienił, zatrzymaj wysyłkę i napisz wprost, że pod tym n
 
 ## Przykładowy kod
 
-W folderze [example](example/) jest gotowy odczyt w JavaScript, bez bibliotek:
+W folderze [example](example/) jest gotowy odczyt w JavaScript, bez bibliotek. Jest na licencji MIT, więc możesz go wkleić także do zamkniętego portfela:
 
 - `names.mjs`: `lookup()` pobiera i sprawdza wpis, `check()` robi kroki 2–5, `message()` składa podpisywany tekst
 - `vectors.json`: wpis z tej strony, jego tekst i klucz testowy, do sprawdzenia własnej implementacji
