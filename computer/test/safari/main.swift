@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import WebKit
 
 final class Tab: NSObject, WKWebExtensionTab {
@@ -25,6 +26,32 @@ final class Shell: NSObject, WKWebExtensionWindow, WKWebExtensionControllerDeleg
     var context: WKWebExtensionContext!
     var frame: NSWindow!
     var popup: WKWebView?
+    var finger = "yes"
+    var way = "touch"
+    var asked: [[String: Any]] = []
+
+    func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext, replyHandler: @escaping (Any?, (any Error)?) -> Void) {
+        let given = message as? [String: Any] ?? [:]
+        let what = given["do"] as? String ?? ""
+        if what != "look" { asked.append(["do": what, "reason": given["reason"] ?? ""]) }
+        Task {
+            if what == "sign" || what == "open" { while finger == "wait" { try? await Task.sleep(for: .milliseconds(50)) } }
+            replyHandler(native(what, given), nil)
+        }
+    }
+
+    func native(_ what: String, _ given: [String: Any]) -> [String: Any] {
+        func web(_ data: Data) -> String { data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
+        if what == "look" { return ["way": way] }
+        if what == "make" {
+            let key = P256.Signing.PrivateKey()
+            return ["key": key.rawRepresentation.base64EncodedString(), "public": web(key.publicKey.x963Representation), "way": way]
+        }
+        if finger != "yes" { return ["error": finger] }
+        if what == "open" { return ["open": true] }
+        guard let kept = Data(base64Encoded: given["key"] as? String ?? ""), let key = try? P256.Signing.PrivateKey(rawRepresentation: kept), let text = given["text"] as? String, let proof = try? key.signature(for: Data(text.utf8)) else { return ["error": "failed"] }
+        return ["proof": web(proof.derRepresentation)]
+    }
 
     func say(_ body: [String: Any]) {
         let data = try! JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .fragmentsAllowed])
@@ -125,6 +152,11 @@ final class Shell: NSObject, WKWebExtensionWindow, WKWebExtensionControllerDeleg
             let data = image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
             try? data?.write(to: URL(fileURLWithPath: given["path"] as! String))
             say(["shot": data != nil])
+        case "finger":
+            finger = given["answer"] as? String ?? finger
+            way = given["way"] as? String ?? way
+            say(["value": asked])
+            asked = []
         case "errors":
             say(["errors": context.errors.map(\.localizedDescription)])
         default:

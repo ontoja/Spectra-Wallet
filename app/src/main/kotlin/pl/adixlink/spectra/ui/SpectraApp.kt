@@ -167,6 +167,7 @@ private fun Shown(model: AppModel, shown: Screen, splashed: Boolean) {
         Screen.ShowPhrase -> ShowPhraseScreen(model)
         is Screen.Nick -> NickScreen(model, shown.first)
         Screen.Computers -> ComputersScreen(model)
+        is Screen.OneComputer -> OneComputerScreen(model, shown.id)
         Screen.Pair -> PairScreen(model)
     }
 }

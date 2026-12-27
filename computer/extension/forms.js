@@ -466,8 +466,21 @@ export const forms = (app) => {
 
   function wait() {
     const about = app.sending?.about ?? { mark: { symbol: 'S' }, big: 'Your request', small: '', action: 'Hold to confirm' }
-    const words = make('p', { class: 'lead' }, ...(about.only ? [`${about.action} only if it shows `, make('b', {}, whole(about.only)), `${about.ending ? `, ending ${about.ending}` : ''}.`, app.tab && ' If anything is different, don’t approve it.'].filter(Boolean) : ['Check the details before you approve it.']))
-    return { update() {}, full: div('wait', handset(about, app.tab ? 286 : 164), div('says', make('h1', {}, 'Open Spectra on your phone'), words, button('side', app.cancel, 'Cancel'))) }
+    const title = make('h1', {})
+    const words = make('p', { class: 'lead' })
+    const check = () => (about.only ? [`${about.action} only if it shows `, make('b', {}, whole(about.only)), `${about.ending ? `, ending ${about.ending}` : ''}.`, app.tab && ' If anything is different, don’t approve it.'].filter(Boolean) : ['Check the details before you approve it.'])
+    let shown
+    const update = () => {
+      const one = app.now.asks.find(({ id }) => id === app.sending?.id)
+      const alone = app.now.guard?.mode === 'touch' && ['send', 'swap', 'pay'].includes(one?.kind)
+      const next = one?.touch ?? (alone ? 'alone' : 'phone')
+      if (next === shown || !one && shown) return
+      shown = next
+      title.textContent = { touch: 'Use Touch ID', password: 'Enter your Mac password' }[next] ?? 'Open Spectra on your phone'
+      words.replaceChildren(...(next === 'touch' || next === 'password' ? [`Approve only if you want to ${{ send: 'send', swap: 'get' }[one.kind] ?? 'approve'} `, make('b', {}, whole(about.only ?? about.big)), '.'] : next === 'alone' ? [`It goes through by itself while Spectra is open, up to $${app.now.guard.limit} a day. Above that you approve it there.`] : check()))
+    }
+    update()
+    return { update, full: div('wait', handset(about, app.tab ? 286 : 164), div('says', title, words, button('side', app.cancel, 'Cancel'))) }
   }
 
   function done({ answer, about }) {

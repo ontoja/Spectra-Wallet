@@ -6,6 +6,7 @@
   const waiting = new Map()
   let timer
   let note
+  let phase
 
   const say = (body) => api.runtime.sendMessage(body).catch(() => null)
   const reply = (id, body) => window.postMessage({ spectra: 'page', id, ...body }, location.origin)
@@ -84,13 +85,21 @@
     if (!waiting.size) return
     const answers = await say({ type: 'check', asks: [...waiting.keys()] })
     if (!answers) return
-    for (const [ask, body] of Object.entries(answers)) settle(ask, body)
+    const { now, ...rest } = answers
+    for (const [ask, body] of Object.entries(rest)) settle(ask, body)
+    if (waiting.size && now && now !== phase) explain(now)
   }
 
-  function wait(ask, done) {
+  function explain(now) {
+    phase = now
+    const [title, words] = now === 'phone' ? ['Open Spectra', 'Your phone has the request.'] : now === 'password' ? ['Enter your password', 'Your Mac asks for it.'] : ['Use Touch ID', 'Your Mac asks for your finger.']
+    show(title, words, [{ name: 'Cancel', act: cancel }])
+  }
+
+  function wait(ask, now, done) {
     waiting.set(ask, done)
     timer ??= setInterval(check, 1000)
-    show('Open Spectra', 'Your phone has the request.', [{ name: 'Cancel', act: cancel }])
+    explain(now ?? 'phone')
   }
 
   function cancel() {
@@ -104,7 +113,7 @@
     const { id, body } = event.data
     const answer = await say({ type: 'call', body, title: document.title.slice(0, 80) })
     if (!answer) return reply(id, { error: { code: -32603, message: 'Spectra isn’t ready. Reload the page.' } })
-    if (answer.wait) return wait(answer.wait, (done) => reply(id, done))
+    if (answer.wait) return wait(answer.wait, answer.now, (done) => reply(id, done))
     reply(id, answer)
   })
 
@@ -122,7 +131,7 @@
       main: true,
       act: async () => {
         const answer = await say({ type: 'pay' })
-        if (answer?.wait) return wait(answer.wait, (done) => done.sent ? thank() : fail(done.error?.code === 4001 ? 'Nothing was paid.' : done.error?.message))
+        if (answer?.wait) return wait(answer.wait, answer.now, (done) => done.sent ? thank() : fail(done.error?.code === 4001 ? 'Nothing was paid.' : done.error?.message))
         fail(answer?.error?.message)
       },
     }])

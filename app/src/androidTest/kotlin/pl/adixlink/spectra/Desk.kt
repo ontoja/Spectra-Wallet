@@ -12,7 +12,10 @@ import org.bouncycastle.math.ec.rfc7748.X25519
 import org.junit.Assert.assertEquals
 import pl.adixlink.spectra.core.Kdf
 import pl.adixlink.spectra.core.Sealer
+import java.security.KeyPairGenerator
 import java.security.SecureRandom
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -104,6 +107,41 @@ class Desk(network: String = "test") : Relay {
             more()
         },
     )
+
+    private fun fresh() = KeyPairGenerator.getInstance("EC").run {
+        initialize(ECGenParameterSpec("secp256r1"))
+        generateKeyPair()
+    }
+
+    private var finger = fresh()
+
+    fun touch(id: String, kind: String, origin: String? = "https://app.example.com", at: Long = System.currentTimeMillis() / 1000, forged: Boolean = false, more: JsonObjectBuilder.() -> Unit = {}) {
+        val ask = buildJsonObject {
+            put("type", "ask")
+            put("id", id)
+            put("kind", kind)
+            put("at", at)
+            origin?.let { put("origin", it) }
+            put("title", "Example Swap")
+            more()
+        }.toString()
+        val proof = Signature.getInstance("SHA256withECDSA").run {
+            initSign((if (forged) fresh() else finger).private)
+            update("Spectra Touch v1|$channel|$ask".toByteArray())
+            sign()
+        }
+        tell(buildJsonObject { put("type", "touch"); put("ask", ask); put("proof", web(proof)) })
+    }
+
+    fun guard(id: String, mode: String, limit: Int = 50, forged: Boolean = false) {
+        finger = fresh()
+        touch(id, "guard", null, forged = forged) {
+            put("mode", mode)
+            put("limit", "$limit")
+            put("way", "touch")
+            put("key", web(finger.public.encoded.takeLast(65).toByteArray()))
+        }
+    }
 
     fun answer(id: String): JsonObject {
         while (true) {

@@ -51,5 +51,5 @@ export function phone(code, relay) {
     }
     throw new Error(`No ${type} from the Mac, only ${JSON.stringify(heard)}`)
   }
-  return { connect, say, post, envelope, next, heard, close: () => socket.close() }
+  return { channel, connect, say, post, envelope, next, heard, close: () => socket.close() }
 }

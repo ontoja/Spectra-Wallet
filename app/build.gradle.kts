@@ -21,8 +21,8 @@ android {
         applicationId = "pl.adixlink.spectra"
         minSdk = 33
         targetSdk = 37
-        versionCode = 42
-        versionName = "0.32.1"
+        versionCode = 43
+        versionName = "0.33.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "API", "\"${local("api.server")}\"")
         buildConfigField("String", "NAMES", "\"${local("names.servers")}\"")

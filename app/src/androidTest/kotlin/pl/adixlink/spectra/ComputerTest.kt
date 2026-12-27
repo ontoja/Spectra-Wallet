@@ -400,4 +400,127 @@ class ComputerTest {
         assertTrue(model.atRoot)
         assertEquals(0, network.sends)
     }
+
+    private fun home(model: AppModel) {
+        rule.runOnUiThread { while (model.canGoBack) model.back() }
+        rule.waitUntil(20_000) { model.atRoot }
+    }
+
+    private fun mode(desk: Desk) = desk.wallet!!.getValue("guard").jsonObject.getValue("mode").jsonPrimitive.content
+
+    private fun left(desk: Desk) = desk.wallet!!.getValue("guard").jsonObject.getValue("left").jsonPrimitive.content.toDouble()
+
+    private fun allow(desk: Desk, id: String, mode: String) {
+        desk.guard(id, mode)
+        waitFor("Allow")
+        shot("g-$mode")
+        tap("Allow")
+        assertEquals(mode, desk.answer(id).getValue("guard").jsonObject.getValue("mode").jsonPrimitive.content)
+        rule.waitUntil(20_000) { mode(desk) == mode }
+    }
+
+    @Test
+    fun touchApprovesOnlyWhatFitsTheLimit() {
+        val desk = Desk()
+        val model = start(desk)
+        pair(model, desk)
+        assertEquals("phone", mode(desk))
+        desk.guard("bad", "touch", forged = true)
+        assertEquals(-32602, code(desk.answer("bad")))
+        desk.guard("odd", "touch", limit = 5000)
+        assertEquals(-32602, code(desk.answer("odd")))
+        desk.guard("no", "touch")
+        tap("Cancel")
+        assertEquals(4001, code(desk.answer("no")))
+        assertEquals("phone", mode(desk))
+        allow(desk, "g", "touch")
+
+        desk.touch("c", "connect") { putJsonArray("chains") { add("ethereum") } }
+        assertEquals(model.session!!.ethereum, desk.answer("c").getValue("accounts").jsonObject.getValue("ethereum").jsonPrimitive.content)
+        assertEquals(Stage.Idle, model.asking.stage)
+        desk.touch("f", "connect", "https://other.example.com", forged = true) { putJsonArray("chains") { add("ethereum") } }
+        waitFor("Connect to this app?")
+        tap("Cancel")
+        assertEquals(4001, code(desk.answer("f")))
+
+        fun send(wei: String): kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = { put("coin", "ETH"); put("to", thief); put("amount", wei) }
+        desk.touch("s", "send", null, more = send("10000000000000000"))
+        val once = desk.last
+        val answer = desk.answer("s")
+        assertEquals("$answer", 66, answer["hash"]?.jsonPrimitive?.content?.length)
+        assertEquals(1, network.sends)
+        rule.waitUntil(20_000) { left(desk) < 35.01 }
+        assertTrue("${left(desk)}", left(desk) > 34)
+        home(model)
+
+        desk.deliver(once)
+        desk.touch("s", "send", null, more = send("10000000000000000"))
+        Thread.sleep(2500)
+        assertTrue(model.atRoot)
+        assertEquals(1, network.sends)
+
+        listOf<Pair<String, () -> Unit>>(
+            "big" to { desk.touch("big", "send", null, more = send("30000000000000000")) },
+            "forged" to { desk.touch("forged", "send", null, forged = true, more = send("1000000000000000")) },
+            "plain" to { desk.ask("plain", "send", null, more = send("1000000000000000")) },
+        ).forEach { (id, ask) ->
+            ask()
+            rule.waitUntil(20_000) { model.screen == Screen.EthereumReview }
+            waitFor("Hold to send")
+            Thread.sleep(2500)
+            assertEquals(id, Screen.EthereumReview, model.screen)
+            assertEquals(id, 1, network.sends)
+            home(model)
+            assertEquals(4001, code(desk.answer(id)))
+        }
+
+        val mine = model.session!!.ethereum!!
+        desk.touch("m", "ethereum.message") { put("from", mine); put("message", "0x6869") }
+        waitFor("Sign message")
+        tap("Cancel")
+        assertEquals(4001, code(desk.answer("m")))
+
+        rule.runOnUiThread { model.lock() }
+        waitFor("Enter your PIN")
+        "281946".forEach { digit -> rule.onNodeWithText("$digit").performClick() }
+        rule.waitUntil(20_000) { model.computers?.list?.size == 1 }
+        val kept = model.computers!!.list!!.single()
+        assertEquals(pl.adixlink.spectra.core.GuardMode.Touch, kept.guard.mode)
+        assertTrue(kept.left in 34.0..35.01)
+        rule.runOnUiThread { model.openSettings(); model.openComputers(); model.openComputer(kept) }
+        waitFor("app.example.com")
+        shot("one")
+        rule.onAllNodesWithText("Disconnect").onLast().performClick()
+        rule.waitUntil(20_000) { desk.answers.any { it["type"]?.jsonPrimitive?.content == "leave" } }
+        waitFor("Sites you connect to show up here.")
+        tap("Ask only on this phone")
+        rule.waitUntil(20_000) { mode(desk) == "phone" }
+        waitFor("This phone")
+        assertTrue(rule.onAllNodesWithText("Ask only on this phone").fetchSemanticsNodes().isEmpty())
+        shot("one-phone")
+    }
+
+    @Test
+    fun bothNeedsTheFingerAndThePhone() {
+        val desk = Desk()
+        val model = start(desk)
+        pair(model, desk)
+        allow(desk, "g", "both")
+        desk.ask("p", "connect") { putJsonArray("chains") { add("ethereum") } }
+        assertEquals(-32000, code(desk.answer("p")))
+        assertEquals(Stage.Idle, model.asking.stage)
+        desk.touch("c", "connect") { putJsonArray("chains") { add("ethereum") } }
+        tap("Connect")
+        assertTrue(desk.answer("c").containsKey("accounts"))
+        desk.touch("s", "send", null) { put("coin", "ETH"); put("to", thief); put("amount", "1000000000000000") }
+        rule.waitUntil(20_000) { model.screen == Screen.EthereumReview }
+        waitFor("Hold to send")
+        Thread.sleep(2500)
+        assertEquals(0, network.sends)
+        home(model)
+        desk.ask("back", "guard", null) { put("mode", "phone"); put("limit", "50") }
+        tap("Allow")
+        desk.answer("back")
+        rule.waitUntil(20_000) { mode(desk) == "phone" }
+    }
 }

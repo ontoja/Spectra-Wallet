@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import pl.adixlink.spectra.AppModel
 import pl.adixlink.spectra.Computer
 import pl.adixlink.spectra.Pairing
+import pl.adixlink.spectra.core.Format
+import pl.adixlink.spectra.core.GuardMode
 
 @Composable
 private fun Mark(icon: ImageVector, size: Int, back: Color = if (Glassy.on) Tone.Deep else Tone.Glass, ink: Color = if (Glassy.on) Tone.OnDeep else Tone.Accent) =
@@ -57,9 +59,9 @@ fun ComputersScreen(model: AppModel) = Page {
             }
             else -> {
                 Gap(10)
-                list.forEach { ComputerRow(it, it.id in computers.online) { computers.disconnect(it) } }
+                list.forEach { ComputerRow(it, it.id in computers.online) { model.openComputer(it) } }
                 Gap(14)
-                Label("A connected computer sees your balance and can ask you to approve things. It can’t move anything by itself.", style = Type.Small)
+                Label("A connected computer sees your balance and can ask you to approve things. Tap it to see its sites and how you approve.", style = Type.Small)
             }
         }
         Gap(12)
@@ -68,8 +70,8 @@ fun ComputersScreen(model: AppModel) = Page {
 }
 
 @Composable
-private fun ComputerRow(computer: Computer, online: Boolean, onDisconnect: () -> Unit) = Row(
-    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+private fun ComputerRow(computer: Computer, online: Boolean, onOpen: () -> Unit) = Row(
+    Modifier.press(onClick = onOpen).fillMaxWidth().padding(vertical = 12.dp),
     Arrangement.spacedBy(14.dp),
     Alignment.CenterVertically,
 ) {
@@ -83,7 +85,45 @@ private fun ComputerRow(computer: Computer, online: Boolean, onDisconnect: () ->
         }
         Label(if (online) "Open now, ${sites.replaceFirstChar { it.lowercase() }}" else sites, style = Type.Small, color = if (online) Tone.Up else Tone.Mute)
     }
-    Box(Modifier.press(onClick = onDisconnect).clip(CircleShape).background(Tone.Button).padding(horizontal = 16.dp, vertical = 11.dp)) { Label("Disconnect", style = Type.Strong.copy(fontSize = 14.sp, lineHeight = 18.sp)) }
+    Glyph(Icons.Forward)
+}
+
+@Composable
+private fun Small(text: String, onClick: () -> Unit) = Box(Modifier.press(onClick = onClick).clip(CircleShape).background(Tone.Button).padding(horizontal = 16.dp, vertical = 11.dp)) { Label(text, style = Type.Strong.copy(fontSize = 14.sp, lineHeight = 18.sp)) }
+
+@Composable
+fun OneComputerScreen(model: AppModel, id: String) = Page {
+    val computers = model.computers
+    val computer = computers?.list?.firstOrNull { it.id == id }
+    SideBar(computer?.name ?: "Computer", model::back)
+    if (computer == null) return@Page
+    val guard = computer.guard
+    val way = if (guard.finger) "Touch ID" else "Mac password"
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Gap(10)
+        Fact("You approve with", when (guard.mode) {
+            GuardMode.Phone -> "This phone"
+            GuardMode.Touch -> way
+            GuardMode.Both -> "$way and this phone"
+        })
+        if (guard.mode == GuardMode.Touch) {
+            Fact("Daily limit", "$${guard.limit}")
+            Fact("Left today", Format.usd(computer.left))
+        }
+        Gap(6)
+        Label(if (guard.mode == GuardMode.Touch) "Larger amounts, staking, Cash and what sites ask you to sign still wait here." else "Change it in Spectra’s settings on your Mac.", style = Type.Small)
+        if (guard.mode != GuardMode.Phone) {
+            Gap(14)
+            Small("Ask only on this phone") { computers.askHere(computer) }
+        }
+        Gap(28)
+        Label("Connected sites", Modifier.semantics { heading() }, Type.Title)
+        Gap(6)
+        if (computer.sites.isEmpty()) Label("Sites you connect to show up here.", style = Type.Small)
+        computer.sites.reversed().forEach { site -> SettingRow(site.removePrefix("https://")) { Small("Disconnect") { computers.leave(computer, site) } } }
+        Gap(12)
+    }
+    Pill("Disconnect this computer", { model.disconnect(computer) }, primary = false)
 }
 
 @Composable

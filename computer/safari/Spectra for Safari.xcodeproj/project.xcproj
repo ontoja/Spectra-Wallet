@@ -86,6 +86,7 @@
           ],
         },
         { "path": "SafariWebExtensionHandler.swift", "target-membership": [ "Spectra for Safari Extension/compile-sources" ] },
+        { "path": "Touch.swift", "target-membership": [ "Spectra for Safari Extension/compile-sources" ] },
         { "path": "Info.plist" },
       ],
     }, {

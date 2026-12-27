@@ -289,3 +289,5 @@ button.cash:hover, button.pill:hover { background: #1f1f24; }
   .tab .says { align-items: center; }
 }
 @media (prefers-reduced-motion: reduce) { .hold, .over .flood, .over .medal { animation: none } }
+.waits { margin-top: 14px; }
+.waits:empty { display: none; }

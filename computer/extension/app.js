@@ -2,7 +2,7 @@ import { forms } from './forms.js'
 import { day, explorer, isCash, moment, short, told } from './lib/events.js'
 import { JITOSOL, RANGES, SOL_MINT, history, popular, search } from './lib/market.js'
 import { ago, change, dollars, plain, shown } from './lib/money.js'
-import { button, code, coinLine, div, drawn, face, facts, field, held, icon, knob, line, make, note, percent, plot, round, span, tabs } from './lib/ui.js'
+import { button, chips, code, coinLine, div, drawn, face, facts, field, held, icon, knob, line, make, note, percent, plot, round, span, tabs } from './lib/ui.js'
 import { renderSVG } from './lib/vendor/uqr.js'
 
 const api = globalThis.browser ?? globalThis.chrome
@@ -19,6 +19,8 @@ let leaving
 let polling
 let panel
 let frame
+let changing
+let trouble
 
 const app = {
   tab,
@@ -108,9 +110,10 @@ function today() {
   return move && Math.abs(move.by) >= 0.01 ? span(move.by < 0 ? 'down' : 'up', `${move.by < 0 ? '−' : '+'}${dollars(Math.abs(move.by))} today`) : null
 }
 
-const KINDS = { connect: 'wants to connect', pay: 'Your payment' }
-const pending = () => app.now.asks.map((one) => div('ask',
-  span('name', make('b', {}, 'Open Spectra on your phone'), make('small', {}, one.origin ? `${new URL(one.origin).host} ${KINDS[one.kind] ?? 'has a request'}` : KINDS[one.kind] ?? 'Your request')),
+const KINDS = { connect: 'wants to connect', pay: 'Your payment', guard: 'To change how you approve' }
+const SENSOR = { touch: 'Use Touch ID', password: 'Enter your Mac password' }
+const pending = (list = app.now.asks) => list.map((one) => div('ask',
+  span('name', make('b', {}, SENSOR[one.touch] ?? 'Confirm on your phone'), make('small', {}, one.origin ? `${new URL(one.origin).host} ${KINDS[one.kind] ?? 'has a request'}` : KINDS[one.kind] ?? 'Your request')),
   button('small', () => {
     if (app.sending?.id === one.id) app.sending = undefined
     ask({ type: 'cancel', asks: [one.id] }).then(refresh)
@@ -365,10 +368,11 @@ const page = {
       back: true,
       title: 'Settings',
       body: [
+        ...approving(),
         make('h2', { class: 'part' }, 'Connected sites'),
         ...(now.sites.length ? now.sites.map((origin) => div('site', make('b', {}, new URL(origin).host), button('small', () => ask({ type: 'leave', origin }).then(refresh), 'Disconnect'))) : [note('Sites you connect to show up here.')]),
         make('h2', { class: 'part' }, 'This Mac'),
-        note(`Connected to ${now.device}. Anyone who opens this browser can see your balance, but only the phone can move it.${now.wallet ? ` ${ago(now.wallet.at)}.` : ''}`),
+        note(`Connected to ${now.device}. Anyone who opens this browser can see your balance, but the keys stay on the phone.${now.wallet ? ` ${ago(now.wallet.at)}.` : ''}`),
       ],
       foot: [button('side', ({ currentTarget }) => {
         if (!sure) {
@@ -384,6 +388,62 @@ const page = {
       }, 'Disconnect this Mac')],
     }
   },
+}
+
+function approving() {
+  const { guard, way, lock, asks } = app.now
+  const waiting = asks.filter((one) => one.kind === 'guard')
+  const name = way === 'password' ? 'Mac password' : 'Touch ID'
+  const title = make('h2', { class: 'part' }, 'Approve with')
+  if (!guard) return [title, note('Your phone. To use Touch ID here, update Spectra on the phone and open it once.')]
+  if (way === 'none') return [title, note('Your phone. This Mac has no Touch ID or password that Spectra can use.')]
+  const pick = async (mode, limit) => {
+    if (waiting.length || mode === guard.mode && limit === guard.limit) return
+    trouble = undefined
+    const answer = await ask({ type: 'guard', mode, limit })
+    if (answer.wait) settle(answer.wait)
+    else trouble = answer.error?.message ?? 'Spectra couldn’t change this. Try again.'
+    await refresh()
+    draw()
+  }
+  const says = {
+    phone: 'Everything waits for you on the phone.',
+    touch: `${name} connects sites right away. It also approves what you send, swap and pay here, while Spectra is open on the phone. Staking, Cash and what sites ask you to sign still wait there.`,
+    both: `First ${way === 'password' ? 'your Mac password' : 'Touch ID'}, then the phone. For everything.`,
+  }
+  return [
+    title,
+    chips([['Phone', 'phone'], [name, 'touch'], ['Both', 'both']], guard.mode, (mode) => pick(mode, guard.limit)),
+    note(says[guard.mode]),
+    ...(guard.mode === 'touch' ? [
+      make('h2', { class: 'part' }, `Without the phone, up to`),
+      chips([20, 50, 100, 250].map((limit) => [`$${limit}`, limit]), guard.limit, (limit) => pick('touch', limit)),
+      note(`In 24 hours. ${dollars(guard.left)} left.`),
+    ] : []),
+    trouble && note(trouble, 'down'),
+    waiting.length > 0 && div('waits', ...pending(waiting)),
+    make('h2', { class: 'part' }, 'Lock'),
+    div('site', make('b', {}, `Ask for ${way === 'password' ? 'your Mac password' : 'Touch ID'} to open`), button('small', async ({ currentTarget }) => {
+      currentTarget.disabled = true
+      const next = await ask({ type: 'lock', on: !lock })
+      trouble = next.trouble
+      take(next)
+      draw()
+    }, lock ? 'Turn off' : 'Turn on')),
+    note('Hides your balance from others at this Mac after 10 minutes without use.'),
+  ]
+}
+
+function settle(id) {
+  clearInterval(changing)
+  changing = setInterval(async () => {
+    const answer = (await ask({ type: 'check', asks: [id] }))[id]
+    if (!answer) return
+    clearInterval(changing)
+    trouble = answer.error && answer.error.code !== 4001 ? answer.error.message : undefined
+    await refresh()
+    draw()
+  }, 800)
 }
 
 function results(list, signal, act) {
@@ -483,6 +543,21 @@ function pair() {
   )
 }
 
+function shut() {
+  const words = app.now.way === 'password' ? 'your password' : 'Touch ID'
+  const problem = make('p', { class: 'note down', role: 'alert' })
+  return div('alone', span('medal', icon('lock', 44)), make('h1', {}, 'Spectra is locked'), button('main', async ({ currentTarget }) => {
+    currentTarget.disabled = true
+    problem.textContent = ''
+    const next = await ask({ type: 'unlock' })
+    currentTarget.disabled = false
+    problem.textContent = next.trouble ?? ''
+    if (next.locked) return
+    take(next)
+    ask({ type: 'fresh' })
+  }, `Unlock with ${words}`), problem)
+}
+
 const unset = () => div('alone', span('medal', icon('phone', 40)), make('h1', {}, 'Almost there'), note('Spectra’s server isn’t running yet, so this Mac can’t reach your phone.', 'lead center'))
 
 Object.assign(page, forms(app))
@@ -545,7 +620,7 @@ function draw() {
   if (!app.now) return
   leaving?.abort()
   leaving = new AbortController()
-  const alone = !app.now.set ? unset() : !app.now.device ? pair() : null
+  const alone = app.now.locked ? shut() : !app.now.set ? unset() : !app.now.device ? pair() : null
   if (alone) {
     frame = undefined
     panel = undefined
@@ -570,6 +645,7 @@ function take(next) {
   const before = app.now
   app.now = next
   if (!next.device) stack = [{ page: 'home' }]
+  if (!!next.locked !== !!before?.locked) return draw()
   if (next.own && !app.sending && app.route.page === 'home') {
     app.sending = next.own
     app.go('wait')
@@ -607,6 +683,13 @@ if (tab) {
   globalThis.history.replaceState(null, '', location.pathname)
 }
 api.runtime.connect({ name: 'home' })
+let touchedAt = 0
+for (const name of ['pointerdown', 'keydown']) addEventListener(name, () => {
+  if (!app.now?.lock || Date.now() - touchedAt < 20_000) return
+  touchedAt = Date.now()
+  ask({ type: 'used' })
+}, { passive: true })
+setInterval(() => app.now?.lock && refresh(), 20_000)
 api.runtime.onMessage.addListener((body) => {
   if (body?.type === 'changed') refresh()
 })

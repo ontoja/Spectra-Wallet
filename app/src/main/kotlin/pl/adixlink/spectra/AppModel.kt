@@ -162,6 +162,7 @@ sealed interface Screen {
     data object ShowPhrase : Screen
     data class Nick(val first: Boolean) : Screen
     data object Computers : Screen
+    data class OneComputer(val id: String) : Screen
     data object Pair : Screen
 }
 
@@ -477,6 +478,13 @@ class AppModel @JvmOverloads constructor(
 
     fun openComputers() = go(Screen.Computers)
 
+    fun openComputer(computer: Computer) = go(Screen.OneComputer(computer.id))
+
+    fun disconnect(computer: Computer) {
+        computers?.disconnect(computer)
+        if (screen == Screen.OneComputer(computer.id)) back()
+    }
+
     fun pairAsked() {
         val code = pairCode ?: return
         computers?.pair(code)
@@ -493,7 +501,7 @@ class AppModel @JvmOverloads constructor(
         if (handed != null || busy || asking.stage != Stage.Idle || screen in BUSY_SCREENS || screen is Screen.ChoosePin || screen is Screen.ConfirmPin || screen is Screen.Nick) return
         if (ask.kind !in OWN_ASKS) return desk.show(ask)
         if (ask.body["origin"] != null) return desk.answer(ask, Wire.error(Wire.INVALID_CODE, Wire.UNREADABLE))
-        if (!atRoot && screen != Screen.Computers) return
+        if (!atRoot && screen != Screen.Computers && screen !is Screen.OneComputer) return
         if (ask.kind != "pay" && feed?.assets == null) return
         if (!atRoot) root(Screen.Wallet)
         try {
@@ -546,6 +554,9 @@ class AppModel @JvmOverloads constructor(
             swapping = flow
             stack = listOf(Screen.Wallet, Screen.Swap)
             follow(desk, ask, { flow.stage }, { flow.signature }) { swapping === flow }
+            alone(desk, ask, { swapping === flow }, { screen == Screen.ReviewSwap }, {
+                flow.plan?.takeIf { flow.calm && it.quote.from.id == from.id && it.quote.to.id == coin.id && (amount == null || it.quote.amount == amount) }?.let { cost(it.quote.from, it.quote.amount, it.fee + it.tip + it.setupCost) }
+            }, ::confirmSwap)
             reviewSwap()
         }
     }
@@ -636,6 +647,11 @@ class AppModel @JvmOverloads constructor(
         startPayment(link, fromBrowser = false)
         val flow = paying ?: return desk.answer(ask, Wire.error(Wire.NOT_SENT_CODE, "Spectra couldn’t open this payment."))
         follow(desk, ask, { (paying ?: flow).stage }, { null }) { paying != null }
+        alone(desk, ask, { paying === flow }, { screen == Screen.Pay && flow.ready && feed?.assets != null }, {
+            val coin = flow.coin
+            val held = coin?.let { feed?.holding(it.mint ?: if (it.chain == Chain.Solana) Holding.SOL else it.symbol) }?.takeIf { it.chain == coin.chain && it.decimals == coin.decimals }
+            flow.plan?.let { plan -> held?.let { cost(it, plan.amount, plan.fee) } }
+        }) { pay(flow) }
     }
 
     private fun handSend(desk: Computers, ask: Ask) {
@@ -666,6 +682,43 @@ class AppModel @JvmOverloads constructor(
             }
         }
         follow(desk, ask, { solana?.stage ?: other?.stage ?: ether?.stage }, { solana?.signature ?: other?.txid ?: ether?.hash }, current)
+        val target = to.filterNot { it.isWhitespace() }
+        alone(desk, ask, current, { screen == Screen.ReviewSend || screen == Screen.CoinReview || screen == Screen.EthereumReview }, {
+            val planned = solana?.plan?.amount ?: other?.plan?.amount?.toBigInteger() ?: ether?.plan?.amount
+            val fee = solana?.plan?.let { (it.fee + it.tip + it.accountCost).toBigInteger() } ?: other?.plan?.fee?.toBigInteger() ?: ether?.plan?.fee
+            if (planned == null || fee == null || amount != null && planned != amount || (solana?.to ?: other?.to ?: ether?.to) != target) null else cost(coin, planned, fee)
+        }) {
+            when (screen) {
+                Screen.ReviewSend -> confirmSend()
+                Screen.CoinReview -> confirmCoin()
+                Screen.EthereumReview -> confirmEthereum()
+                else -> Unit
+            }
+        }
+    }
+
+    private fun alone(desk: Computers, ask: Ask, current: () -> Boolean, ready: () -> Boolean, worth: () -> Double?, confirm: () -> Unit) {
+        if (!desk.alone(ask)) return
+        viewModelScope.launch {
+            snapshotFlow { ready() || !current() || handed !== ask }.first { it }
+            if (handed !== ask || !current() || !ready()) return@launch
+            val usd = worth() ?: return@launch
+            if (desk.spend(ask, usd)) confirm()
+        }
+    }
+
+    private fun cost(coin: Holding, amount: BigInteger, fee: Long): Double? = cost(coin, amount, fee.toBigInteger())
+
+    private fun cost(coin: Holding, amount: BigInteger, fee: BigInteger): Double? {
+        val native = when (coin.chain) {
+            Chain.Solana -> feed?.holding(Holding.SOL)
+            Chain.Bitcoin -> feed?.bitcoin
+            Chain.Litecoin -> feed?.litecoin
+            Chain.Ethereum -> feed?.holding(Holding.ETH)
+        }
+        val price = coin.price?.takeIf { coin.trusted && it > 0 } ?: return null
+        val paid = native?.price?.takeIf { it > 0 } ?: return null
+        return amount.toBigDecimal(coin.decimals).toDouble() * price + fee.toBigDecimal(native.decimals).toDouble() * paid
     }
 
     private fun follow(desk: Computers, ask: Ask, stage: () -> SendStage?, hash: () -> String?, current: () -> Boolean) {

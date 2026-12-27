@@ -90,6 +90,7 @@ sealed interface Plea {
     val dapp: Dapp
 
     class Connect(override val dapp: Dapp, val approve: (String) -> Unit, val decline: () -> Unit) : Plea
+    class Guarding(override val dapp: Dapp, val next: Guard, val approve: () -> Unit, val decline: () -> Unit) : Plea
     class Sign(override val dapp: Dapp, val accounts: List<String>, val payloads: List<ByteArray>, val send: SendOptions?, val answer: (SignAnswer) -> Unit) : Plea
     class Message(override val dapp: Dapp, val accounts: List<String>, val payloads: List<ByteArray>, val answer: (SignAnswer) -> Unit) : Plea
 
@@ -118,6 +119,7 @@ sealed interface Stage {
     data object Unlock : Stage
     data object Checking : Stage
     class Connect(val plea: Plea.Connect) : Stage
+    class Guarding(val plea: Plea.Guarding) : Stage
     class Review(val plea: Plea.Sign, val looks: List<Look>, val changed: Boolean = false) : Stage {
         val allowed: Boolean get() = looks.none { it.check.blocked } && looks.first().check.failure == null
         val fee: Long get() = looks.sumOf { it.check.fee }
@@ -173,6 +175,7 @@ class Approvals(
         val owner = session()?.address ?: return
         when (plea) {
             is Plea.Connect -> stage = Stage.Connect(plea)
+            is Plea.Guarding -> stage = Stage.Guarding(plea)
             is Plea.Sign -> {
                 if (owner !in plea.accounts) return fail(plea, SignAnswer.NotAllowed, "This app needs to connect again.")
                 val readable = plea.payloads.map { payload -> Envelope.read(payload)?.takeIf { owner in it.signers } != null }
@@ -366,6 +369,10 @@ class Approvals(
                 shown.plea.approve(owner)
                 finish("Connected. Go back to ${shown.plea.dapp.name} to continue.")
             }
+            is Stage.Guarding -> if (claim(shown.plea)) {
+                shown.plea.approve()
+                finish("Changed.")
+            }
             is Stage.Review -> if (shown.allowed) recheck(shown, owner)
             is Stage.EtherReview -> if (!shown.blocked && claim(shown.plea)) send(shown)
             is Stage.EtherTyped -> if (shown.blocked == null && claim(shown.plea)) signEther(shown.plea, shown.plea.data.digest)
@@ -379,7 +386,7 @@ class Approvals(
     }
 
     private fun owned(plea: Plea): Boolean = when (plea) {
-        is Plea.Connect -> true
+        is Plea.Connect, is Plea.Guarding -> true
         is Plea.Sign -> session()?.address in plea.accounts
         is Plea.Message -> session()?.address in plea.accounts
         is Plea.Ether -> plea.account.equals(session()?.ethereum, ignoreCase = true)
@@ -527,6 +534,7 @@ class Approvals(
         if (pending === plea) pending = null
         when (plea) {
             is Plea.Connect -> plea.decline()
+            is Plea.Guarding -> plea.decline()
             is Plea.Sign -> plea.answer(answer)
             is Plea.Message -> plea.answer(answer)
             is Plea.Ether -> plea.answer(EtherAnswer.Declined)
@@ -536,6 +544,7 @@ class Approvals(
 
     private fun refuse(plea: Plea) = when (plea) {
         is Plea.Connect -> plea.decline()
+        is Plea.Guarding -> plea.decline()
         is Plea.Sign -> plea.answer(SignAnswer.Declined)
         is Plea.Message -> plea.answer(SignAnswer.Declined)
         is Plea.Ether -> plea.answer(EtherAnswer.Declined)

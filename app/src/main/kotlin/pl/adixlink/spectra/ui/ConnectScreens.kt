@@ -61,6 +61,7 @@ import pl.adixlink.spectra.core.Danger
 import pl.adixlink.spectra.core.EthereumAddress
 import pl.adixlink.spectra.core.TypedRisk
 import pl.adixlink.spectra.core.Format
+import pl.adixlink.spectra.core.GuardMode
 import pl.adixlink.spectra.core.Holding
 import pl.adixlink.spectra.core.Programs
 import java.math.BigInteger
@@ -92,6 +93,7 @@ fun ApprovalContent(approvals: Approvals, stage: Stage, close: () -> Unit) = whe
     Stage.Checking -> Waiting(if (approvals.onEther) "Checking with Ethereum…" else "Checking with Solana…", approvals)
     Stage.Sending -> Waiting(if (approvals.onEther) "Sending to Ethereum…" else "Sending to Solana…", approvals)
     is Stage.Connect -> ConnectAsk(approvals, stage)
+    is Stage.Guarding -> GuardAsk(approvals, stage)
     is Stage.Review -> ReviewAsk(approvals, stage)
     is Stage.EtherReview -> EtherReviewAsk(approvals, stage)
     is Stage.EtherTyped -> EtherTypedAsk(approvals, stage)
@@ -248,6 +250,39 @@ private fun ConnectAsk(model: Approvals, stage: Stage.Connect) = Page {
         )
     }
     Buttons("Cancel", "Connect", true, model, stage)
+}
+
+@Composable
+private fun GuardAsk(model: Approvals, stage: Stage.Guarding) = Page {
+    val next = stage.plea.next
+    val way = if (next.finger) "Touch ID" else "your Mac password"
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+        Gap(28)
+        Step(
+            when (next.mode) {
+                GuardMode.Phone -> "Ask only on this phone?"
+                GuardMode.Touch -> "Approve with $way?"
+                GuardMode.Both -> "Ask on both?"
+            },
+        )
+        Label("${stage.plea.dapp.name} asked for this.", style = Type.Body.copy(fontSize = 17.sp, lineHeight = 25.sp), color = Tone.Soft)
+        Gap(18)
+        when (next.mode) {
+            GuardMode.Phone -> Point(Icons.Shield, "Everything waits here", "Your Mac can’t approve anything by itself anymore.")
+            GuardMode.Touch -> {
+                Point(Icons.Check, "Sites connect right away", "They see your address. They can’t move anything.")
+                Point(Icons.Send, "Up to $${next.limit} a day goes out", "Sends, swaps and Spectra Pay you start on the Mac. Spectra has to be open on this phone.")
+                Point(Icons.Shield, "The rest still waits here", "Larger amounts, staking, Cash and everything a site asks you to sign.")
+                Point(Icons.Warning, "Only on your own Mac", if (next.finger) "Anyone whose finger is saved on it can approve." else "Anyone who knows its password can approve.", Tone.Down)
+            }
+            GuardMode.Both -> {
+                Point(Icons.Laptop, "First on your Mac", "Every request starts with $way.")
+                Point(Icons.Check, "Then here", "Nothing happens until you approve it on this phone too.")
+            }
+        }
+        Gap(12)
+    }
+    Buttons("Cancel", "Allow", true, model, stage)
 }
 
 @Composable

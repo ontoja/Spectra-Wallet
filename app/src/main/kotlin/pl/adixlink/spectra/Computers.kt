@@ -28,6 +28,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -38,24 +40,39 @@ import pl.adixlink.spectra.Wire.text
 import pl.adixlink.spectra.core.Chain
 import pl.adixlink.spectra.core.EthereumAddress
 import pl.adixlink.spectra.core.EthereumCall
+import pl.adixlink.spectra.core.DayLimit
+import pl.adixlink.spectra.core.GuardMode
 import pl.adixlink.spectra.core.Hex
 import pl.adixlink.spectra.core.Kdf
 import pl.adixlink.spectra.core.LinkChannel
 import pl.adixlink.spectra.core.LinkCode
 import pl.adixlink.spectra.core.Sealer
 import pl.adixlink.spectra.core.Sites
+import pl.adixlink.spectra.core.Spent
+import pl.adixlink.spectra.core.TouchProof
 import pl.adixlink.spectra.core.TypedData
 import java.io.IOException
 import java.math.BigInteger
 import java.security.MessageDigest
 
-class Computer(internal val link: LinkChannel, val name: String, val since: Long, val sites: Set<String> = emptySet()) {
-    val id: String get() = link.channel
+class Guard(val mode: GuardMode = GuardMode.Phone, val limit: Int = DayLimit.USUAL, val finger: Boolean = true, internal val key: String? = null)
 
-    internal fun with(sites: Set<String>) = Computer(link, name, since, sites)
+class Computer(
+    internal val link: LinkChannel,
+    val name: String,
+    val since: Long,
+    val sites: Set<String> = emptySet(),
+    val guard: Guard = Guard(),
+    internal val spent: List<Spent> = emptyList(),
+    internal val used: Map<String, Long> = emptyMap(),
+) {
+    val id: String get() = link.channel
+    val left: Double get() = DayLimit.left(guard.limit, spent, System.currentTimeMillis() / 1000)
+
+    internal fun with(sites: Set<String> = this.sites, guard: Guard = this.guard, spent: List<Spent> = this.spent, used: Map<String, Long> = this.used) = Computer(link, name, since, sites, guard, spent, used)
 }
 
-class Ask(val computer: Computer, val id: String, val kind: String, val body: JsonObject) {
+class Ask(val computer: Computer, val id: String, val kind: String, val body: JsonObject, val proven: Boolean = false) {
     var over by mutableStateOf(false)
         internal set
     internal var claimed = false
@@ -206,6 +223,31 @@ class Computers(
         }
     }
 
+    fun askHere(computer: Computer) {
+        change(computer) { it.with(guard = Guard(limit = it.guard.limit)) }
+        current(computer)?.let(::show)
+    }
+
+    fun leave(computer: Computer, site: String) {
+        change(computer) { it.with(sites = it.sites - site) }
+        say(computer.link, "l.$site".take(64), buildJsonObject { put("type", "leave"); put("origin", site) }, DAY)
+    }
+
+    fun alone(ask: Ask): Boolean = ask.proven && ask.kind in ALONE && current(ask.computer)?.guard?.mode == GuardMode.Touch
+
+    private fun joins(ask: Ask) = ask.kind == "connect" && alone(ask)
+
+    fun spend(ask: Ask, usd: Double): Boolean {
+        val computer = current(ask.computer) ?: return false
+        val now = System.currentTimeMillis() / 1000
+        if (ask.over || !alone(ask) || !DayLimit.allows(computer.guard.limit, computer.spent, usd, now)) return false
+        change(computer) { it.with(spent = DayLimit.recent(it.spent, now) + Spent(now, usd)) }
+        current(computer)?.let(::show)
+        return true
+    }
+
+    private fun current(computer: Computer): Computer? = list.orEmpty().firstOrNull { it.id == computer.id }
+
     private fun remove(id: String) {
         asks.filter { it.computer.id == id }.forEach(::withdraw)
         list = list.orEmpty().filter { it.id != id }
@@ -226,8 +268,14 @@ class Computers(
     private fun tell(computer: Computer, list: JsonArray) = say(computer.link, "activity", JsonObject(mapOf("type" to JsonPrimitive("activity"), "list" to list)), DAY, swap = true)
 
     private fun share(computer: Computer, wallet: JsonObject) {
-        val body = JsonObject(mapOf("type" to JsonPrimitive("wallet"), "at" to JsonPrimitive(System.currentTimeMillis() / 1000)) + listOfNotNull(nick()?.let { "nick" to JsonPrimitive(it) }) + wallet)
+        val body = JsonObject(mapOf("type" to JsonPrimitive("wallet"), "at" to JsonPrimitive(System.currentTimeMillis() / 1000)) + listOfNotNull(nick()?.let { "nick" to JsonPrimitive(it) }) + ("guard" to guard(computer)) + wallet)
         say(computer.link, "wallet", body, DAY, swap = true)
+    }
+
+    private fun guard(computer: Computer) = buildJsonObject {
+        put("mode", computer.guard.mode.id)
+        put("limit", computer.guard.limit)
+        put("left", computer.left)
     }
 
     private fun say(link: LinkChannel, id: String, body: JsonObject, life: Int, swap: Boolean = false) {
@@ -247,9 +295,10 @@ class Computers(
         val computer = list.orEmpty().firstOrNull { it.id == link.channel } ?: return
         when (body.text("type")) {
             "ask" -> ask(computer, body)
+            "touch" -> touched(computer, body)
             "cancel" -> asks.firstOrNull { it.computer.id == computer.id && it.id == body.text("id") }?.let(::withdraw)
             "look" -> show(computer)
-            "leave" -> body.text("origin")?.let { site -> change(computer) { it - site } }
+            "leave" -> body.text("origin")?.let { site -> change(computer) { it.with(sites = it.sites - site) } }
             "forget" -> {
                 remove(computer.id)
                 drop(link)
@@ -258,14 +307,29 @@ class Computers(
         save()
     }
 
-    private fun ask(computer: Computer, body: JsonObject) {
+    private fun touched(computer: Computer, letter: JsonObject) {
+        val text = letter.text("ask") ?: return
+        val body = TouchProof.ask(text) ?: return
+        val key = if (body.text("kind") == GUARD) body.text("key") else computer.guard.key
+        val proven = TouchProof.holds(computer.id, text, letter.text("proof"), key)
+        val id = body.text("id")
+        if (proven && id != null) {
+            val now = System.currentTimeMillis() / 1000
+            if (id in computer.used) return
+            change(computer) { it.with(used = it.used.filterValues { at -> now - at < DAY + OLDEST } + (id to now)) }
+        }
+        ask(computer, body, proven)
+    }
+
+    private fun ask(computer: Computer, body: JsonObject, proven: Boolean = false) {
         val id = body.text("id")?.takeIf { it.length in 1..64 } ?: return
-        val ask = Ask(computer, id, body.text("kind").orEmpty(), body)
+        val ask = Ask(computer, id, body.text("kind").orEmpty(), body, proven)
         val at = (body["at"] as? JsonPrimitive)?.longOrNull ?: 0
         val age = System.currentTimeMillis() / 1000 - at
         when {
             asks.any { it.computer.id == computer.id && it.id == id } -> Unit
-            age !in -OLDEST..OLDEST -> answer(ask, Wire.error(EXPIRED, "This request is too old. Try again."))
+            age !in -OLDEST..(if (joins(ask)) DAY.toLong() else OLDEST) -> answer(ask, Wire.error(EXPIRED, "This request is too old. Try again."))
+            computer.guard.mode == GuardMode.Both && !proven && ask.kind != GUARD -> answer(ask, Wire.error(EXPIRED, "This needs ${if (computer.guard.finger) "Touch ID" else "your Mac password"} first. Try again, or choose it again in Settings."))
             asks.size >= MOST_ASKS -> answer(ask, Wire.error(BUSY, "Too many requests are waiting in Spectra."))
             else -> asks = asks + ask
         }
@@ -286,8 +350,8 @@ class Computers(
         say(ask.computer.link, "a." + ask.id, JsonObject(mapOf("type" to JsonPrimitive("answer"), "id" to JsonPrimitive(ask.id)) + answer), PAIRING)
     }
 
-    private fun change(computer: Computer, work: (Set<String>) -> Set<String>) {
-        list = list.orEmpty().map { if (it.id == computer.id) it.with(work(it.sites)) else it }
+    private fun change(computer: Computer, work: (Computer) -> Computer) {
+        list = list.orEmpty().map { if (it.id == computer.id) work(it) else it }
         save()
     }
 
@@ -301,16 +365,18 @@ class Computers(
 
     private fun present(ask: Ask) {
         val body = ask.body
+        if (ask.kind == GUARD) return guard(ask)
         val site = Sites.origin(body.text("origin"))?.takeIf { it == body.text("origin") } ?: throw Refused(Wire.INVALID_CODE, Wire.UNREADABLE)
         val dapp = Dapp.of(body.text("title")?.ifBlank { null }, Uri.parse(site), null, null, verified = true, desk = ask.computer.name)
-        val trusted = site in list.orEmpty().firstOrNull { it.id == ask.computer.id }?.sites.orEmpty()
+        val trusted = site in current(ask.computer)?.sites.orEmpty()
         if (ask.kind == "connect") {
-            if (trusted) return answer(ask, accounts(body))
+            if (!trusted && alone(ask)) join(ask, site)
+            if (trusted || alone(ask)) return answer(ask, accounts(body))
             return take(
                 Plea.Connect(
                     dapp,
                     approve = {
-                        change(ask.computer) { (it + site).toList().takeLast(MOST_SITES).toSet() }
+                        join(ask, site)
                         answer(ask, accounts(body))
                     },
                     decline = { answer(ask, Wire.error(Wire.REJECTED_CODE, Wire.REJECTED)) },
@@ -332,6 +398,29 @@ class Computers(
             }
             else -> throw Refused(Wire.UNKNOWN_CODE, "Spectra doesn’t support this request.")
         }
+    }
+
+    private fun join(ask: Ask, site: String) = change(ask.computer) { it.with(sites = (it.sites + site).toList().takeLast(MOST_SITES).toSet()) }
+
+    private fun guard(ask: Ask) {
+        val body = ask.body
+        val mode = GuardMode.of(body.text("mode"))
+        val limit = body.text("limit")?.toIntOrNull()?.takeIf { it in DayLimit.CHOICES }
+        if (mode == null || limit == null || body["origin"] != null) throw Refused(Wire.INVALID_CODE, Wire.UNREADABLE)
+        if (mode != GuardMode.Phone && !ask.proven) throw Refused(Wire.INVALID_CODE, "Your Mac couldn’t confirm this. Try again.")
+        val next = Guard(mode, limit, body.text("way") != "password", if (mode == GuardMode.Phone) null else body.text("key"))
+        take(
+            Plea.Guarding(
+                Dapp(ask.computer.name, null, null, null),
+                next,
+                approve = {
+                    change(ask.computer) { it.with(guard = next) }
+                    answer(ask, buildJsonObject { current(ask.computer)?.let { put("guard", guard(it)) } })
+                    current(ask.computer)?.let(::show)
+                },
+                decline = { answer(ask, Wire.error(Wire.REJECTED_CODE, Wire.REJECTED)) },
+            ),
+        )
     }
 
     private fun take(plea: Plea) {
@@ -382,7 +471,16 @@ class Computers(
                         put("since", computer.since)
                         putJsonArray("sites") { computer.sites.forEach { add(it) } }
                         put("link", computer.link.save())
-                        putJsonArray("asks") { asks.filter { it.computer.id == computer.id && !it.claimed }.forEach { add(it.body) } }
+                        putJsonArray("asks") { asks.filter { it.computer.id == computer.id && !it.claimed && !it.proven }.forEach { add(it.body) } }
+                        putJsonArray("proven") { asks.filter { it.computer.id == computer.id && !it.claimed && it.proven }.forEach { add(it.body) } }
+                        putJsonObject("guard") {
+                            put("mode", computer.guard.mode.id)
+                            put("limit", computer.guard.limit)
+                            put("finger", computer.guard.finger)
+                            computer.guard.key?.let { put("key", it) }
+                        }
+                        putJsonArray("spent") { computer.spent.forEach { add(buildJsonObject { put("at", it.at); put("usd", it.usd) }) } }
+                        putJsonObject("used") { computer.used.forEach { (id, at) -> put(id, at) } }
                     },
                 )
             }
@@ -406,13 +504,25 @@ class Computers(
         }
         val found = saved.mapNotNull { fields ->
             val link = (fields["link"] as? JsonObject)?.let(LinkChannel::load) ?: return@mapNotNull null
-            Computer(link, fields.text("name") ?: "Your computer", (fields["since"] as? JsonPrimitive)?.longOrNull ?: 0, fields.strings("sites").toSet()) to (fields["asks"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            val spent = (fields["spent"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.mapNotNull { one -> Spent((one["at"] as? JsonPrimitive)?.longOrNull ?: return@mapNotNull null, (one["usd"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null) }
+            val used = (fields["used"] as? JsonObject).orEmpty().mapNotNull { (id, at) -> (at as? JsonPrimitive)?.longOrNull?.let { id to it } }.toMap()
+            Computer(link, fields.text("name") ?: "Your computer", (fields["since"] as? JsonPrimitive)?.longOrNull ?: 0, fields.strings("sites").toSet(), saved(fields["guard"] as? JsonObject), spent, used) to fields
         }
         list = found.map { it.first }
-        found.forEach { (computer, waiting) -> waiting.forEach { ask(computer, it) } }
+        found.forEach { (computer, fields) ->
+            listOf("asks" to false, "proven" to true).forEach { (name, proven) -> (fields[name] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.forEach { ask(computer, it, proven) } }
+        }
+    }
+
+    private fun saved(fields: JsonObject?): Guard {
+        val key = fields.text("key")?.takeIf { TouchProof.key(it) != null }
+        val mode = GuardMode.of(fields.text("mode"))?.takeIf { key != null } ?: GuardMode.Phone
+        return Guard(mode, (fields?.get("limit") as? JsonPrimitive)?.intOrNull?.takeIf { it in DayLimit.CHOICES } ?: DayLimit.USUAL, fields == null || fields.flag("finger"), key)
     }
 
     companion object {
+        private const val GUARD = "guard"
+        private val ALONE = setOf("connect", "send", "swap", "pay")
         private const val MOST = 5
         private const val MOST_ASKS = 8
         private const val MOST_SITES = 200

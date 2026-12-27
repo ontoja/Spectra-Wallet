@@ -15,6 +15,11 @@ const MOST_SITES = 200
 const CODE_LIFE = 600
 const MOST_LINES = 80
 const OWN = { send: ['coin', 'to', 'amount'], swap: ['from', 'to', 'amount', 'slippage'], cash: ['move', 'coin', 'amount'], stake: ['chain', 'way', 'amount'], release: ['chain', 'stake'] }
+const TOUCHED = new Set(['connect', 'send', 'swap', 'pay'])
+const MODES = new Set(['phone', 'touch', 'both'])
+const LIMITS = [20, 50, 100, 250]
+const LOCKS_AFTER = 600
+const CALM = 5
 const PAY = /^\/(pay\/pay_[0-9A-Za-z]{24}|l\/lnk_[0-9A-Za-z]{24})\/?$/
 
 let state
@@ -24,6 +29,9 @@ let lists
 let queue = Promise.resolve()
 let watching = 0
 const warned = new Map()
+const cancelled = new Map()
+let touching = Promise.resolve()
+let sensor
 
 const now = () => Math.floor(Date.now() / 1000)
 
@@ -34,9 +42,35 @@ const turn = (work) => {
 }
 
 const ready = () => (state ??= (async () => {
-  const [link, code, wallet, activity, sites, asks, fine] = await Promise.all(['link', 'code', 'wallet', 'activity', 'sites', 'asks', 'fine'].map(load))
-  return { link, code, wallet, activity, sites: sites ?? {}, asks: asks ?? {}, fine: fine ?? [] }
+  const [link, code, wallet, activity, sites, asks, fine, lock] = await Promise.all(['link', 'code', 'wallet', 'activity', 'sites', 'asks', 'fine', 'lock'].map(load))
+  for (const one of Object.values(asks ?? {})) {
+    if (!one.touch || one.answer) continue
+    one.answer = { error: { code: -32000, message: 'This request is gone. Try again.' } }
+    one.done = now()
+  }
+  return { link, code, wallet, activity, sites: sites ?? {}, asks: asks ?? {}, fine: fine ?? [], lock }
 })())
+
+async function native(body) {
+  try {
+    const answer = await api.runtime.sendNativeMessage('pl.adixlink.spectra', body)
+    return answer && typeof answer === 'object' ? answer : { error: 'failed' }
+  } catch {
+    return { error: 'failed' }
+  }
+}
+
+async function reader() {
+  if (sensor && now() - sensor.at < 30) return sensor.way
+  const { way } = await Promise.race([native({ do: 'look' }), new Promise((done) => setTimeout(done, 3000, {}))])
+  sensor = { way: way === 'touch' || way === 'password' ? way : 'none', at: now() }
+  return sensor.way
+}
+
+const finger = (way) => (way === 'password' ? 'your Mac password' : 'Touch ID')
+const guard = (all) => (all.wallet?.guard && MODES.has(all.wallet.guard.mode) ? all.wallet.guard : { mode: 'phone', limit: 50 })
+const needsTouch = (all, kind) => kind !== 'guard' && (guard(all).mode === 'both' || guard(all).mode === 'touch' && TOUCHED.has(kind) && !!all.link.touch)
+const locked = (all) => !!all.lock?.on && now() - all.lock.seen > LOCKS_AFTER
 
 const network = (all) => NETWORKS[all.link?.test ? 'test' : 'main']
 
@@ -78,6 +112,7 @@ async function heard(channel, text) {
   if (body.type === 'wallet') await keepWallet(all, body)
   else if (body.type === 'activity') await keepActivity(all, body)
   else if (body.type === 'answer') await answered(all, body)
+  else if (body.type === 'leave') await leave(all, String(body.origin), false)
   else if (body.type === 'forget') await reset(all)
   tell()
 }
@@ -96,9 +131,9 @@ async function paired(all, text) {
   tell()
 }
 
-async function keepWallet(all, { at, nick, total, coins, accounts, slippage, cash, staking }) {
+async function keepWallet(all, { at, nick, total, coins, accounts, slippage, cash, staking, guard }) {
   if (!Array.isArray(coins)) return
-  all.wallet = { at, nick, total, coins, accounts, slippage, cash, staking }
+  all.wallet = { at, nick, total, coins, accounts, slippage, cash, staking, guard }
   await save('wallet', all.wallet)
 }
 
@@ -110,17 +145,22 @@ async function keepActivity(all, { list }) {
 
 async function reset(all) {
   const sites = Object.keys(all.sites)
-  Object.assign(all, { link: undefined, code: undefined, wallet: undefined, activity: undefined, sites: {}, asks: {} })
-  await Promise.all([save('link'), save('code'), save('wallet'), save('activity'), save('sites', {}), save('asks', {})])
+  Object.assign(all, { link: undefined, code: undefined, wallet: undefined, activity: undefined, sites: {}, asks: {}, lock: undefined })
+  await Promise.all([save('lock'), save('link'), save('code'), save('wallet'), save('activity'), save('sites', {}), save('asks', {})])
   badge(all)
   sites.forEach(left)
 }
 
 async function answered(all, body) {
   const ask = all.asks[body.id]
-  if (!ask || ask.answer) return
+  if (!ask || ask.answer) {
+    const [origin] = Object.entries(all.sites).find(([, site]) => site.by === body.id) ?? []
+    if (origin && body.error) await leave(all, origin, false)
+    return
+  }
   ask.answer = await result(all, ask, body)
   ask.done = now()
+  delete ask.next
   await save('asks', all.asks)
   badge(all)
 }
@@ -130,6 +170,12 @@ async function result(all, ask, body) {
     const code = Number.isInteger(body.error.code) ? body.error.code : -32603
     if (code === 4100 && all.sites[ask.origin]) await leave(all, ask.origin, false)
     return { error: { code, message: String(body.error.message ?? 'Spectra couldn’t do this.').slice(0, 300) } }
+  }
+  if (ask.kind === 'guard') {
+    all.link.touch = ask.next
+    if (all.wallet && body.guard) all.wallet.guard = body.guard
+    await Promise.all([save('link', all.link), save('wallet', all.wallet)])
+    return { changed: true }
   }
   if (ask.kind === 'connect') {
     const accounts = body.accounts ?? {}
@@ -145,20 +191,78 @@ async function result(all, ask, body) {
   return { result: { signed: body.signed, signatures: body.signatures } }
 }
 
-async function ask(all, { origin, title, tab, shape: wanted, about, ...body }) {
+function reason({ kind, origin, link, about }) {
+  const host = (origin || link) && new URL(origin || link).host.slice(0, 60)
+  if (kind === 'connect') return `connect your wallet to ${host}`
+  if (kind === 'pay') return `pay on ${host}`
+  if (kind === 'guard') return 'approve requests from this Mac'
+  if (origin) return `pass a request from ${host} to your phone`
+  const what = typeof about?.only === 'string' ? about.only.slice(0, 90) : 'this'
+  return kind === 'send' ? `send ${what}` : kind === 'swap' ? `swap to get ${what}` : `ask your phone for ${what}`
+}
+
+function prove(id, letter, words, key) {
+  const work = touching.then(async () => {
+    const all = await ready()
+    const waiting = () => all.asks[id] && !all.asks[id].answer
+    if (!waiting()) return
+    const text = JSON.stringify({ ...letter, at: now() })
+    const told = key ? await native({ do: 'sign', key, text: `Spectra Touch v1|${all.link.channel}|${text}`, reason: words }) : { error: 'failed' }
+    const way = await reader()
+    await turn(async () => {
+      if (!waiting() || !all.link) return
+      const one = all.asks[id]
+      delete one.touch
+      one.at = now()
+      if (told.proof) {
+        const alone = letter.kind === 'connect' && guard(all).mode === 'touch'
+        if (alone) {
+          const mine = { ...all.link.accounts, ...all.wallet?.accounts }
+          one.answer = await result(all, one, { accounts: Object.fromEntries(letter.chains.filter((chain) => mine[chain]).map((chain) => [chain, mine[chain]])) })
+          one.done = now()
+          all.sites[one.origin].by = id
+          await save('sites', all.sites)
+          badge(all)
+        }
+        await say(all, id, { type: 'touch', ask: text, proof: told.proof }, alone ? FORGET : LIFE)
+      }
+      else if (told.error !== 'cancelled' && letter.kind !== 'guard' && guard(all).mode === 'touch') await say(all, id, letter)
+      else {
+        if (one.origin) cancelled.set(one.origin, now())
+        one.answer = { error: told.error === 'cancelled' ? { code: 4001, message: 'You rejected this request.' } : { code: -32000, message: `${way === 'password' ? 'Your Mac password' : 'Touch ID'} didn’t work. If you changed your fingerprints, choose it again in Spectra’s settings.` } }
+        one.done = now()
+        delete one.next
+        badge(all)
+      }
+      await save('asks', all.asks)
+      tell()
+    })
+  })
+  touching = work.catch(() => {})
+}
+
+async function ask(all, { origin, title, tab, shape: wanted, about, next, ...body }) {
   if (!all.link) throw new Refused(4100, 'Connect Spectra to your phone first.')
   prune(all)
   const open = Object.values(all.asks).filter((one) => !one.answer)
   if (open.length >= MOST_ASKS || origin && open.filter((one) => one.origin === origin).length >= MOST_FROM_SITE) throw new Refused(-32005, 'Too many requests are waiting in Spectra.')
   const same = body.kind === 'connect' && Object.entries(all.asks).find(([, one]) => !one.answer && one.kind === 'connect' && one.origin === origin && one.shape === wanted && one.tab === tab)
   if (same) return { wait: same[0] }
+  const touch = next ? true : needsTouch(all, body.kind)
+  if (touch && origin) {
+    if (now() - (cancelled.get(origin) ?? 0) < CALM) throw new Refused(4001, 'You rejected this request.')
+    const here = await api.tabs.get(tab).catch(() => null)
+    if (here?.active === false) throw new Refused(4001, 'Open this tab to use your wallet.')
+  }
   const id = crypto.randomUUID()
-  all.asks[id] = { at: now(), kind: body.kind, origin, tab, shape: wanted, about }
+  const letter = { type: 'ask', id, at: now(), origin, title, ...body }
+  all.asks[id] = { at: now(), kind: body.kind, origin, tab, shape: wanted, about, next, ...(touch ? { touch: await reader() } : {}) }
   await save('asks', all.asks)
   badge(all)
-  await say(all, id, { type: 'ask', id, at: now(), origin, title, ...body })
+  if (touch) prove(id, letter, reason({ ...body, origin, about }), next?.key ?? all.link.touch?.key)
+  else await say(all, id, letter)
   tell()
-  return { wait: id }
+  return { wait: id, now: all.asks[id].touch ?? 'phone' }
 }
 
 function prune(all) {
@@ -174,7 +278,7 @@ async function withdraw(all, ids) {
     delete all.asks[id]
     if (!one.answer) {
       post?.forget(id)
-      if (all.link) await say(all, `c.${id}`, { type: 'cancel', id })
+      if (all.link && !one.touch) await say(all, `c.${id}`, { type: 'cancel', id })
     }
   }
   await save('asks', all.asks)
@@ -199,6 +303,7 @@ async function collect(all, ids, mine) {
     }
   }
   if (old) await save('asks', all.asks)
+  if (ids.length) out.now = ids.map((id) => all.asks[id]?.touch).find(Boolean) ?? 'phone'
   if (Object.values(all.asks).some((one) => !one.answer)) line(all)?.start()
   else rest(all)
   return out
@@ -310,8 +415,11 @@ async function fromPage(body, sender) {
   }
 }
 
-const view = (all) => ({
+const view = async (all) => locked(all) ? { set: true, locked: true, device: all.link?.device, way: await reader(), sites: [], asks: [] } : {
   set: !!RELAY,
+  way: await reader(),
+  lock: !!all.lock?.on,
+  guard: all.wallet?.guard && guard(all),
   code: all.link ? undefined : all.code?.code,
   test: all.link?.test ?? all.code?.test ?? false,
   device: all.link?.device,
@@ -322,13 +430,46 @@ const view = (all) => ({
   online,
   sites: Object.keys(all.sites).reverse(),
   own: Object.entries(all.asks).filter(([, one]) => OWN[one.kind]).map(([id, one]) => ({ id, about: one.about })).at(-1),
-  asks: Object.entries(all.asks).filter(([, one]) => !one.answer).map(([id, { kind, origin, at }]) => ({ id, kind, origin, at })),
-})
+  asks: Object.entries(all.asks).filter(([, one]) => !one.answer).map(([id, { kind, origin, at, touch }]) => ({ id, kind, origin, at, touch })),
+}
+
+async function choose({ mode, limit }) {
+  if (!MODES.has(mode) || !LIMITS.includes(limit)) return undefined
+  const made = mode === 'phone' ? undefined : await native({ do: 'make' })
+  if (made && !made.key) return { error: { code: -32603, message: 'This Mac couldn’t set this up. Try again.' } }
+  return turn(async () => {
+    const all = await ready()
+    if (Object.values(all.asks).some((one) => one.kind === 'guard' && !one.answer)) return { error: { code: -32005, message: 'Your phone already has a change to confirm.' } }
+    return ask(all, { kind: 'guard', mode, limit: String(limit), ...(made ? { key: made.public, way: made.way, next: { key: made.key } } : {}) })
+  })
+}
+
+async function lock(all, on) {
+  const told = await native({ do: 'open', reason: on === undefined ? 'open your wallet' : on ? 'lock your wallet on this Mac' : 'stop locking your wallet' })
+  if (told.open === true) {
+    all.lock = { on: on ?? true, seen: now() }
+    await save('lock', all.lock)
+    tell()
+  }
+  return { ...await view(all), ...(told.open === true || told.error === 'cancelled' ? {} : { trouble: `${(await reader()) === 'password' ? 'Your Mac password' : 'Touch ID'} didn’t work. Try again.` }) }
+}
+
+async function used(all) {
+  if (!all.lock?.on || locked(all)) return
+  all.lock.seen = now()
+  await save('lock', all.lock)
+}
 
 async function fromHome(body) {
   const all = await ready()
+  if (body.type === 'unlock') return all.lock?.on ? lock(all) : view(all)
+  if (locked(all)) return ['look', 'view'].includes(body.type) ? view(all) : { error: { code: -32603, message: 'Spectra is locked.' } }
   switch (body.type) {
+    case 'used': return used(all)
+    case 'lock': return typeof body.on === 'boolean' && (await reader()) !== 'none' ? lock(all, body.on) : view(all)
+    case 'guard': return choose(body)
     case 'look':
+      await used(all)
       return turn(async () => {
         const stale = !all.code || body.test !== undefined && all.code.test !== !!body.test || now() - all.code.made > CODE_LIFE
         if (!all.link && stale) {
@@ -341,7 +482,7 @@ async function fromHome(body) {
     case 'fresh': return turn(() => all.link && say(all, 'look', { type: 'look' }, 30))
     case 'view': return view(all)
     case 'own': return Object.hasOwn(OWN, body.kind) ? turn(() => ask(all, { kind: body.kind, about: body.about, ...Object.fromEntries(OWN[body.kind].flatMap((name) => (typeof body[name] === 'string' ? [[name, body[name].trim().slice(0, 200)]] : []))) })) : undefined
-    case 'check': return turn(() => collect(all, body.asks, (one) => !!OWN[one.kind]))
+    case 'check': return turn(() => collect(all, body.asks, (one) => !!OWN[one.kind] || one.kind === 'guard'))
     case 'cancel': return turn(() => withdraw(all, body.asks))
     case 'leave': return turn(() => leave(all, String(body.origin)))
     case 'trust': return turn(async () => {

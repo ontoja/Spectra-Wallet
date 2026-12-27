@@ -66,6 +66,13 @@ class SwapFlow(
     private val judgedId = to.id
 
     val risk: RiskLevel? get() = judged.takeIf { to.id == judgedId }
+    val calm: Boolean
+        get() {
+            val quote = plan?.quote ?: return false
+            val paid = quote.paidValue ?: return false
+            val back = quote.arrivesValue ?: return false
+            return problem == null && to.trusted && risk != RiskLevel.High && back > paid * 0.97
+        }
     val buying: Boolean get() = risk != null && from.mint == null
     val amount: BigInteger get() = Format.parse(typed.ifEmpty { "0" }, from.decimals)
     val available: BigInteger

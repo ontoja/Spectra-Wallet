@@ -27,7 +27,7 @@ This is the real app with sample balances. Pebble is a made-up token.
 - Tries a transaction before you sign it, and blocks the ones that would empty your wallet.
 - Stakes SOL and ETH, and turns coins into dollars that earn.
 - Has a second PIN that opens a small separate wallet.
-- Works in Safari. The extension holds no keys, and the phone approves everything.
+- Works in Safari. The extension holds no wallet keys. You approve on the phone, with Touch ID up to a daily limit, or with both.
 
 ## What's inside
 
