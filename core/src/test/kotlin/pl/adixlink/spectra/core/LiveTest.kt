@@ -294,6 +294,24 @@ class LiveTest {
     }
 
     @Test
+    fun everyFreshLitecoinServerSaysTheSame() = runBlocking {
+        assumeTrue(System.getenv("SPECTRA_LIVE") == "1")
+        val busy = "ltc1qkmt9ufp5zcv05yj9f84978dczq0pevudhysx7p"
+        val now = System.currentTimeMillis() / 1000
+        val sources = listOf(LitecoinSpace(http), Blockbook(http, "litecoin.atomicwallet.io"), Blockbook(http, "blockbook.ltc.zelcore.io"))
+        val fresh = sources.filter { source -> (now - source.tip()).also { println("${source::class.simpleName} is $it s behind") } < 7200 }
+        assertTrue(fresh.isNotEmpty())
+        val client = LitecoinClient(http, false)
+        val balance = client.balance(busy)
+        assertEquals(setOf(balance.total), fresh.map { it.balance(busy).total }.toSet())
+        assertEquals(balance.total, client.coins(busy).sumOf { it.value })
+        val history = client.history(busy)
+        history.take(3).forEach { println("${it.txid.take(8)} ${it.change} fee ${it.fee} at ${it.time} ${it.other?.take(10)}") }
+        assertTrue(history.size > 5)
+        assertTrue(client.fees().fast in 1..500)
+    }
+
+    @Test
     fun readsBitcoin() = runBlocking {
         assumeTrue(System.getenv("SPECTRA_LIVE") == "1")
         val seed = Mnemonic.seed("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about".split(" "), "")

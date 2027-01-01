@@ -51,7 +51,7 @@ const EXPLORERS = {
   solana: ['Solscan', (id, test) => `https://solscan.io/tx/${id}${test ? '?cluster=devnet' : ''}`],
   ethereum: ['Etherscan', (id, test) => `https://${test ? 'hoodi.' : ''}etherscan.io/tx/${id}`],
   bitcoin: ['Mempool', (id, test) => `https://mempool.space/${test ? 'signet/' : ''}tx/${id}`],
-  litecoin: ['Litecoin Space', (id, test) => (test ? `https://sochain.com/tx/LTCTEST/${id}` : `https://litecoinspace.org/tx/${id}`)],
+  litecoin: ['Blockchair', (id, test) => (test ? `https://sochain.com/tx/LTCTEST/${id}` : `https://blockchair.com/litecoin/transaction/${id}`)],
 }
 
 export function explorer(chain, id, test) {

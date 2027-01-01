@@ -10,6 +10,8 @@ import org.bouncycastle.crypto.params.ECPublicKeyParameters
 import org.bouncycastle.crypto.signers.ECDSASigner
 import org.bouncycastle.crypto.signers.HMacDSAKCalculator
 import org.bouncycastle.math.ec.ECAlgorithms
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.math.BigInteger
@@ -18,6 +20,7 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.math.abs
 
 class Recoverable(val r: BigInteger, val s: BigInteger, val odd: Boolean)
 
@@ -466,52 +469,24 @@ class LitecoinEntry(val txid: String, val change: Long, val fee: Long, val time:
     val confirmed: Boolean get() = time != null
 }
 
-class LitecoinClient(private val http: Http, private val test: Boolean) {
-    private val base = "https://litecoinspace.org/api"
-    private val bitcore = if (test) Bitcore(http) else null
+class LitecoinClient(http: Http, private val test: Boolean, private val now: () -> Long = { System.currentTimeMillis() / 1000 }) {
+    private val sources: List<LitecoinSource> = if (test) listOf(Bitcore(http)) else listOf(LitecoinSpace(http), Blockbook(http, "litecoin.atomicwallet.io"), Blockbook(http, "blockbook.ltc.zelcore.io"))
+    private val picking = Mutex()
+    private var order = sources
+    private var unseen = emptyList<LitecoinSource>()
+    private var orderedAt: Long? = null
 
-    suspend fun balance(address: String): LitecoinBalance {
-        if (bitcore != null) return bitcore.balance(safe(address))
-        val answer = http.get("$base/address/${safe(address)}")
-        fun part(key: String) = (answer[key]["funded_txo_sum"].long ?: 0) - (answer[key]["spent_txo_sum"].long ?: 0)
-        if (answer["address"].text != address) throw IOException("Unreadable answer")
-        return LitecoinBalance(part("chain_stats"), part("mempool_stats"))
-    }
+    suspend fun balance(address: String): LitecoinBalance = read { it.balance(safe(address)) }
 
-    suspend fun coins(address: String): List<LitecoinCoin> = bitcore?.coins(safe(address)) ?: http.get("$base/address/${safe(address)}/utxo").list.mapNotNull { coin ->
-        val txid = coin["txid"].text?.takeIf { it.length == 64 && it.all { char -> char in HEX } } ?: return@mapNotNull null
-        val vout = coin["vout"].long?.toInt()?.takeIf { it >= 0 } ?: return@mapNotNull null
-        val value = coin["value"].long?.takeIf { it > 0 } ?: return@mapNotNull null
-        LitecoinCoin(txid, vout, value, coin["status"]["confirmed"].bool)
-    }
+    suspend fun coins(address: String): List<LitecoinCoin> = read { it.coins(safe(address)) }
 
-    suspend fun history(address: String): List<LitecoinEntry> = bitcore?.history(safe(address)) ?: http.get("$base/address/${safe(address)}/txs").list.mapNotNull { tx ->
-        val txid = tx["txid"].text?.takeIf { it.length == 64 } ?: return@mapNotNull null
-        val ins = tx["vin"].list.map { it["prevout"] }
-        val outs = tx["vout"].list
-        val spent = ins.filter { it["scriptpubkey_address"].text == address }.sumOf { it["value"].long ?: 0 }
-        val got = outs.filter { it["scriptpubkey_address"].text == address }.sumOf { it["value"].long ?: 0 }
-        val change = got - spent
-        val other = if (change < 0) outs.firstNotNullOfOrNull { out -> out["scriptpubkey_address"].text?.takeIf { it != address } }
-        else ins.firstNotNullOfOrNull { input -> input["scriptpubkey_address"].text?.takeIf { it != address } }
-        val time = tx["status"]["block_time"].long?.takeIf { tx["status"]["confirmed"].bool }
-        LitecoinEntry(txid, change, tx["fee"].long ?: 0, time, other)
-    }
+    suspend fun history(address: String): List<LitecoinEntry> = read { it.history(safe(address)) }
 
-    suspend fun fees(): LitecoinFees {
-        if (bitcore != null) return bitcore.fees()
-        val answer = http.get("$base/v1/fees/recommended")
-        val floor = maxOf(1, answer["minimumFee"].long ?: 1)
-        val slow = maxOf(floor, answer["hourFee"].long ?: floor)
-        val normal = maxOf(slow, answer["halfHourFee"].long ?: slow)
-        val fast = maxOf(normal, answer["fastestFee"].long ?: normal)
-        if (fast > MAX_RATE) throw IOException("Unreadable answer")
-        return LitecoinFees(slow, normal, fast)
-    }
+    suspend fun fees(): LitecoinFees = read { source -> source.fees().also { if (it.fast > MAX_RATE) throw IOException("Unreadable answer") } }
 
     suspend fun broadcast(signed: LitecoinSigned): String {
         val trouble = try {
-            val txid = bitcore?.broadcast(signed.hex) ?: http.postText("$base/tx", signed.hex).trim()
+            val txid = ready().first().broadcast(signed.hex)
             if (txid == signed.txid) return txid
             IOException("Unexpected answer")
         } catch (failure: IOException) {
@@ -522,12 +497,49 @@ class LitecoinClient(private val http: Http, private val test: Boolean) {
     }
 
     private suspend fun arrived(txid: String): Boolean = try {
-        if (bitcore != null) bitcore.arrived(txid) else http.get("$base/tx/$txid")["txid"].text == txid
+        ready().first().arrived(txid)
     } catch (_: IOException) {
         false
     }
 
-    fun explorer(txid: String): String = if (test) "https://sochain.com/tx/LTCTEST/$txid" else "https://litecoinspace.org/tx/$txid"
+    private suspend fun <T> read(ask: suspend (LitecoinSource) -> T): T {
+        var trouble: IOException? = null
+        for (source in ready()) {
+            try {
+                if (source in unseen && abs(now() - source.tip()) >= LATE) continue
+                return ask(source)
+            } catch (failure: IOException) {
+                trouble = trouble ?: failure
+            }
+        }
+        throw trouble ?: IOException("No Litecoin server answers")
+    }
+
+    private suspend fun ready(): List<LitecoinSource> {
+        if (sources.size == 1) return sources
+        return picking.withLock {
+            orderedAt?.let { if (now() - it in 0 until CHECK_EVERY) return@withLock order }
+            val tips = mutableMapOf<LitecoinSource, Long>()
+            for (source in sources) {
+                val tip = try {
+                    source.tip()
+                } catch (_: IOException) {
+                    continue
+                }
+                tips[source] = tip
+                if (abs(now() - tip) < LATE) break
+            }
+            if (tips.isEmpty()) throw IOException("No Litecoin server answers")
+            val newest = tips.values.max()
+            val good = tips.keys.filter { newest - tips.getValue(it) < LATE }
+            unseen = sources.drop(sources.indexOf(good.last()) + 1)
+            order = good + unseen
+            orderedAt = now()
+            order
+        }
+    }
+
+    fun explorer(txid: String): String = if (test) "https://sochain.com/tx/LTCTEST/$txid" else "https://blockchair.com/litecoin/transaction/$txid"
 
     private fun safe(address: String): String {
         require(address.isNotEmpty() && address.length <= 90 && address.all { it.isLetterOrDigit() && it.code < 128 })
@@ -535,11 +547,12 @@ class LitecoinClient(private val http: Http, private val test: Boolean) {
     }
 
     companion object {
-        private const val HEX = "0123456789abcdef"
         private const val MAX_RATE = 5_000L
+        private const val LATE = 2 * 60 * 60L
+        private const val CHECK_EVERY = 5 * 60L
 
-        fun site(test: Boolean): String = if (test) "SoChain" else "Litecoin Space"
+        fun site(test: Boolean): String = if (test) "SoChain" else "Blockchair"
 
-        fun page(address: String, test: Boolean): String = if (test) "https://sochain.com/address/LTCTEST/$address" else "https://litecoinspace.org/address/$address"
+        fun page(address: String, test: Boolean): String = if (test) "https://sochain.com/address/LTCTEST/$address" else "https://blockchair.com/litecoin/address/$address"
     }
 }

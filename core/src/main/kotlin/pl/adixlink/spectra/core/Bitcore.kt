@@ -13,15 +13,17 @@ import java.time.format.DateTimeParseException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 
-internal class Bitcore(private val http: Http) {
+internal class Bitcore(private val http: Http) : LitecoinSource {
     private val known = ConcurrentHashMap<String, LitecoinEntry>()
 
-    suspend fun balance(address: String): LitecoinBalance {
+    override suspend fun tip(): Long = throw IOException("Not supported")
+
+    override suspend fun balance(address: String): LitecoinBalance {
         val (settled, waiting) = coins(address).partition { it.confirmed }
         return LitecoinBalance(settled.sumOf { it.value }, waiting.sumOf { it.value })
     }
 
-    suspend fun coins(address: String): List<LitecoinCoin> = array("$BASE/address/$address/?unspent=true&limit=$MOST_COINS").mapNotNull { coin ->
+    override suspend fun coins(address: String): List<LitecoinCoin> = array("$BASE/address/$address/?unspent=true&limit=$MOST_COINS").mapNotNull { coin ->
         val height = coin["mintHeight"].long ?: return@mapNotNull null
         if (coin["spentHeight"].long != UNSPENT || height < WAITING) return@mapNotNull null
         val txid = coin["mintTxid"].text?.takeIf(::hash) ?: return@mapNotNull null
@@ -30,7 +32,7 @@ internal class Bitcore(private val http: Http) {
         LitecoinCoin(txid, vout, value, height >= 0)
     }
 
-    suspend fun history(address: String): List<LitecoinEntry> {
+    override suspend fun history(address: String): List<LitecoinEntry> {
         val heights = mutableMapOf<String, Long>()
         array("$BASE/address/$address/txs?limit=$MOST_EVENTS").forEach { coin ->
             for ((id, height) in listOf("mintTxid" to "mintHeight", "spentTxid" to "spentHeight")) {
@@ -58,7 +60,7 @@ internal class Bitcore(private val http: Http) {
         LitecoinEntry(txid, change, maxOf(0, about["fee"].long ?: 0), time, other).also { if (it.confirmed) known["$address $txid"] = it }
     }
 
-    suspend fun fees(): LitecoinFees = coroutineScope {
+    override suspend fun fees(): LitecoinFees = coroutineScope {
         val (fast, normal, slow) = listOf(2, 6, 25).map { blocks -> async { rate(blocks) } }.awaitAll()
         LitecoinFees(slow, maxOf(slow, normal), maxOf(slow, normal, fast))
     }
@@ -70,9 +72,9 @@ internal class Bitcore(private val http: Http) {
         return maxOf(1, rate.toLong())
     }
 
-    suspend fun broadcast(hex: String): String = http.post("$BASE/tx/send", buildJsonObject { put("rawTx", hex) }.toString())["txid"].text.orEmpty()
+    override suspend fun broadcast(hex: String): String = http.post("$BASE/tx/send", buildJsonObject { put("rawTx", hex) }.toString())["txid"].text.orEmpty()
 
-    suspend fun arrived(txid: String): Boolean = http.get("$BASE/tx/$txid")["txid"].text == txid
+    override suspend fun arrived(txid: String): Boolean = http.get("$BASE/tx/$txid")["txid"].text == txid
 
     private suspend fun array(url: String): List<JsonElement> = http.get(url) as? JsonArray ?: throw IOException("Unreadable answer")
 
