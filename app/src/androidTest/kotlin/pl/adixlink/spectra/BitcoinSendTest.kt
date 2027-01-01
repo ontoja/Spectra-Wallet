@@ -53,6 +53,7 @@ class BitcoinSendTest {
     @Volatile private var mine = ""
     @Volatile private var script = ""
     @Volatile private var sent: Sent? = null
+    @Volatile private var busy = true
 
     private val payment = "pay_Pb2EPP17fpJLlrHLFncqJlWW"
     private val page = "http://localhost:3000/pay/$payment"
@@ -122,6 +123,7 @@ class BitcoinSendTest {
         val now = sent
         val back = now?.outputs?.firstOrNull { it.first != friendScript }?.second ?: 0
         return when {
+            "/fees/recommended" in url && !busy -> """{"fastestFee":1,"halfHourFee":1,"hourFee":1,"minimumFee":1}"""
             "/fees/recommended" in url -> """{"fastestFee":10,"halfHourFee":3,"hourFee":2,"minimumFee":1}"""
             "/tx/" in url -> json(now ?: throw IOException("unknown"))
             address != mine -> if (url.endsWith("/txs") || url.endsWith("/utxo")) "[]" else """{"address":"$address","chain_stats":{},"mempool_stats":{}}"""
@@ -256,6 +258,24 @@ class BitcoinSendTest {
         status = "paid"
         waitFor("Umbra Games got 0.00033171 BTC.")
         waitFor("Paid")
+    }
+
+    @Test
+    fun saysWhenEverySpeedCostsTheSame() {
+        val model = openWallet()
+        listOf(true, false).forEach { rush ->
+            busy = rush
+            rule.runOnUiThread { model.openSend(model.feed!!.bitcoin!!) }
+            rule.waitUntil(20_000) { model.coinSending?.loaded == true }
+            rule.runOnUiThread { model.openSpeed() }
+            rule.waitUntil(20_000) { shown("Fast speed") }
+            assertEquals("busy $rush", if (rush) 0 else 1, rule.onAllNodes(hasText("Bitcoin isn’t busy, so every speed costs the same right now.", substring = true)).fetchSemanticsNodes().size)
+            rule.runOnUiThread {
+                model.closeSpeed()
+                model.back()
+            }
+            rule.waitUntil(20_000) { !shown("Fast speed") && model.screen == Screen.Wallet }
+        }
     }
 
     @Test

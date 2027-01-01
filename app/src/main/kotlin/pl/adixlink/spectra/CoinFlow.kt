@@ -82,6 +82,7 @@ class CoinFlow(val network: CoinNetwork, val holding: Holding, private val scope
     val called: String? get() = name.found?.title ?: recipient?.let(Address::short)
     val amount: BigInteger get() = input.amount
     val loaded: Boolean get() = coins != null && fees != null
+    val flat: Boolean get() = fees?.let { it.slow == it.fast } == true
     val waiting: Long get() = coins.orEmpty().filter { !it.confirmed }.sumOf { it.value }
 
     val available: BigInteger

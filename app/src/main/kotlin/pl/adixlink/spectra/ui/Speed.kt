@@ -127,8 +127,10 @@ fun BoxScope.SpeedSheet(model: AppModel) {
     }
 }
 
+private val CoinFlow.calm: String get() = "${network.chain.name} isn’t busy, so every speed costs the same right now."
+
 @Composable
-private fun CoinSpeeds(model: AppModel, flow: CoinFlow) = Speeds(model, "A higher fee gets your ${flow.holding.symbol} into a block sooner. ${flow.network.rhythm}") {
+private fun CoinSpeeds(model: AppModel, flow: CoinFlow) = Speeds(model, "${if (flow.flat) flow.calm else "A higher fee gets your ${flow.holding.symbol} into a block sooner."} ${flow.network.rhythm}") {
     CoinPace.entries.forEach { pace ->
         Choice(pace.label, pace.note, flow.fee(pace)?.let { "${Format.exact(BigInteger.valueOf(it), flow.holding.decimals)} ${flow.holding.symbol}" } ?: "", pace == flow.pace) { model.chooseCoinPace(pace) }
     }
@@ -252,10 +254,13 @@ private fun BoxScope.FloatingSpeeds(model: AppModel, open: Boolean) = Floating(o
     val ethereum = model.ethereumSending
     val flow = model.sending
     when {
-        coin != null -> CoinPace.entries.forEach { pace ->
-            Pace(pace.ordinal, pace.label, pace.note, coin.fee(pace)?.let { fee -> cost(coin.holding.price?.let { it * fee / 100_000_000.0 }, "${Format.exact(BigInteger.valueOf(fee), coin.holding.decimals)} ${coin.holding.symbol}") }, pace == coin.pace, 2) {
-                model.closeSpeed()
-                model.chooseCoinPace(pace)
+        coin != null -> {
+            if (coin.flat) FloatHead("Same price", coin.calm, CoinPace.entries.size)
+            CoinPace.entries.forEach { pace ->
+                Pace(pace.ordinal, pace.label, pace.note, coin.fee(pace)?.let { fee -> cost(coin.holding.price?.let { it * fee / 100_000_000.0 }, "${Format.exact(BigInteger.valueOf(fee), coin.holding.decimals)} ${coin.holding.symbol}") }, pace == coin.pace, 2) {
+                    model.closeSpeed()
+                    model.chooseCoinPace(pace)
+                }
             }
         }
         ethereum != null -> EthereumPace.entries.forEach { pace ->

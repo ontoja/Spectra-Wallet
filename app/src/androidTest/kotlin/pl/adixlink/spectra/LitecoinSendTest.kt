@@ -43,6 +43,9 @@ class LitecoinSendTest {
     @Volatile
     private var mine = ""
 
+    @Volatile
+    private var busy = true
+
     private val network = object : Http {
         override suspend fun get(url: String): JsonElement = Json.parseToJsonElement(
             when {
@@ -52,6 +55,7 @@ class LitecoinSendTest {
                 "/txs" in url -> """[{"mintTxid":"${"ab".repeat(32)}","mintHeight":100,"spentTxid":"","spentHeight":-2,"value":50000000}]""".also { mine = address(url) }
                 "/coins" in url -> """{"inputs":[{"address":"$friend","value":50000200}],"outputs":[{"address":"false","value":0},{"address":"$mine","value":50000000}]}"""
                 "bitcore.io" in url && "/tx/" in url -> """{"txid":"${url.substringAfter("/tx/")}","blockHeight":100,"blockTime":"2023-11-14T22:13:20.000Z","fee":200}"""
+                "/fee/" in url && !busy -> """{"feerate":0.00001}"""
                 "/fee/" in url -> """{"feerate":${mapOf("2" to "0.00004", "6" to "0.00002")[url.substringAfterLast('/')] ?: "0.00001"}}"""
                 "klines" in url -> "[]"
                 else -> """{"prices":[[1,40],[2,45]]}"""
@@ -113,8 +117,7 @@ class LitecoinSendTest {
         listOf("attempts", "settings", "payments").forEach { rule.activity.deleteSharedPreferences(it) }
     }
 
-    @Test
-    fun receivesAndSendsLitecoin() {
+    private fun openWallet(): AppModel {
         lateinit var model: AppModel
         rule.runOnUiThread {
             model = AppModel(rule.activity.applicationContext as Application, network)
@@ -129,6 +132,39 @@ class LitecoinSendTest {
         rule.runOnUiThread { if (model.screen == Screen.OfferFingerprint) model.skipFingerprint() }
         rule.runOnUiThread { model.openWallet() }
         waitFor("0.51 LTC")
+        return model
+    }
+
+    @Test
+    fun saysWhenEverySpeedCostsTheSame() {
+        val model = openWallet()
+        val note = "Litecoin isn’t busy, so every speed costs the same right now."
+        fun notes() = rule.onAllNodes(hasText(note, substring = true)).fetchSemanticsNodes().size
+        listOf(true, false).forEach { glass ->
+            listOf(true, false).forEach { rush ->
+                busy = rush
+                rule.runOnUiThread {
+                    model.chooseLook(glass)
+                    model.openSend(model.feed!!.litecoin!!)
+                }
+                rule.waitUntil(20_000) { model.coinSending?.loaded == true }
+                rule.runOnUiThread { model.openSpeed() }
+                rule.waitUntil(20_000) { shown("Fast speed") }
+                assertEquals("glass $glass, busy $rush", if (rush) 0 else 1, notes())
+                if (!rush) shot("same-${if (glass) "new" else "classic"}")
+                rule.runOnUiThread {
+                    model.closeSpeed()
+                    model.back()
+                }
+                rule.waitUntil(20_000) { !shown("Fast speed") && model.screen == Screen.Wallet }
+            }
+        }
+        rule.runOnUiThread { model.chooseLook(true) }
+    }
+
+    @Test
+    fun receivesAndSendsLitecoin() {
+        val model = openWallet()
         waitFor("$140.80")
         val mine = model.session?.litecoin.orEmpty()
         assertTrue(mine, mine.startsWith("tltc1q"))
